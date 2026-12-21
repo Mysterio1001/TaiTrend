@@ -1,0 +1,9 @@
+{
+  "name": "taitrend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TaiTrend — 台股新手投資分析（純前端，串接 FinMind／證交所公開 API）",
+  "scripts": {
+    "start": "python3 -m http.server 8000"
+  }
+}

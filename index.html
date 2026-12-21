@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" type="image/jpeg" href="assets/logo.jpg">
+<link rel="apple-touch-icon" href="assets/logo.jpg">
+<title>TaiTrend</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <h1><img class="brand-logo" src="assets/logo.jpg" alt="TaiTrend 標誌" width="56" height="56"><span class="brand-name"><span class="tai-gold">Tai</span><span class="trend-red">Trend</span></span></h1>
+    <p class="hero-question">今天台股怎麼看？</p>
+    <div class="market" id="market"></div>
+    <div class="statusbar">
+      <span id="data-status"><span class="dot snap"></span>載入中…</span>
+      <span id="data-time"></span>
+      <button class="refresh-btn" id="refresh-btn" type="button">嘗試更新資料</button>
+    </div>
+    <div class="api-alert" id="api-alert" role="alert" hidden>
+      <div class="api-alert-text">
+        <b id="api-alert-title"></b>
+        <span id="api-alert-body"></span>
+      </div>
+      <button class="api-retry-btn" id="api-retry-btn" type="button">重新連線</button>
+      <button class="api-alert-close" id="api-alert-close" type="button" aria-label="關閉提示">✕</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="alerts" aria-label="趨勢通知">
+    <h2>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      趨勢通知
+    </h2>
+    <p class="hint">只看你的「我的最愛」，系統依均線、RSI 與成交量自動整理。紅色＝可以留意進場的時機，黃色＝漲太熱、考慮出場或減碼，綠色＝趨勢偏弱、先觀望。點任何一則看完整分析；增刪最愛後，通知會即時重新計算。</p>
+    <div class="alert-list" id="alert-list"></div>
+  </section>
+
+  <div class="toolbar">
+    <nav class="tabs" id="tabs" role="tablist" aria-label="股票分類"></nav>
+    <div class="spacer"></div>
+    <select id="sort" aria-label="排序方式">
+      <option value="score">依多空溫度排序</option>
+      <option value="change">依今日漲跌排序</option>
+      <option value="code">依代號排序</option>
+    </select>
+    <form class="searchbox" id="search-form" role="search">
+      <input id="search-input" type="search" inputmode="text" autocomplete="off"
+        placeholder="搜尋名稱或代號，如 長榮、2603" aria-label="搜尋股票代號或名稱">
+      <button class="search-btn" id="search-btn" type="submit">搜尋</button>
+    </form>
+  </div>
+  <section class="search-results" id="search-results" aria-label="搜尋結果" hidden>
+    <div class="search-head">
+      <b>搜尋結果</b>
+      <span class="hint">全部台股都可搜尋，點股票先看分析，點星星才加入最愛</span>
+      <button class="search-clear" id="search-clear" type="button">清除</button>
+    </div>
+    <div id="search-list"></div>
+  </section>
+  <p class="section-note" id="section-note"></p>
+  <section class="grid" id="grid" aria-live="polite"></section>
+
+  <section class="glossary">
+    <h2>新手小辭典</h2>
+    <p class="intro">看不懂卡片上的詞？點開下面幾項，用白話講給你聽。</p>
+    <details><summary>什麼是「均線」（MA20、MA60）？</summary>
+      <p>把過去 20 天（或 60 天）的收盤價平均起來連成的線，代表「大家最近的平均買進成本」。股價站在均線之上，代表多數人是賺錢的，趨勢偏多；跌破均線，代表多數人開始虧損，要提高警覺。MA20 看短期、MA60 看中期。</p></details>
+    <details><summary>什麼是 RSI？為什麼超過 70 要小心？</summary>
+      <p>RSI 是 0 到 100 的「熱度計」。超過 70 代表最近漲得又快又急，短線過熱，隨時可能拉回休息；低於 30 代表跌過頭，可能出現反彈。它不是買賣訊號本身，而是提醒你「現在追進去，風險比較高」。</p></details>
+    <details><summary>成交量放大代表什麼？</summary>
+      <p>量就是今天有多少人買賣。漲的時候量放大，代表買盤積極、漲勢有人支持；漲的時候量縮小，可能是買盤無力。跌的時候量放大，則代表賣壓沉重。本站用「今天量 ÷ 近 20 天平均量」來判斷。</p></details>
+    <details><summary>ETF 和個股有什麼不同？</summary>
+      <p>ETF 是一籃子股票的組合，例如 0050 同時持有台灣最大的 50 家公司。買一張 ETF 等於分散投資很多家公司，單一公司出事的影響小很多，通常比個股穩健，適合新手當核心配置。高股息 ETF（如 0056、00878）則偏重配息較多的公司。</p></details>
+    <details><summary>「分批進場」是什麼意思？</summary>
+      <p>不要一次把錢全部買完，而是分成 2～3 份，隔一段時間或跌到某個價位再買下一份。好處是就算買完就跌，你還有子彈在更低的價格加碼，平均成本會比較好看，心情也比較穩。</p></details>
+    <details><summary>出場一定要全賣嗎？</summary>
+      <p>不用。出場可以是「先賣一半，把獲利放口袋」，剩下的繼續看。設定好自己能接受的停損（例如跌破 MA20 就減碼），比猜最高點更重要——沒有人能每次都賣在最高點。</p></details>
+  </section>
+
+  <p class="sources" id="sources"></p>
+
+  <footer class="site-footer">
+    <div class="disclaimer">
+      <b>免責聲明</b><br>
+      本站提供的行情資料、趨勢判斷與進出場提示，是依公開價格資料（均線、RSI、成交量等技術指標）自動計算的，
+      <b>僅供參考與學習使用，不構成投資建議</b>，也不保證獲利。資料為日線資料，不是逐筆即時報價，可能有延遲或誤差；
+      下單前請以你的券商報價為準，並依自己的資金狀況與風險承受度自行評估。過去走勢不代表未來表現，投資有風險，盈虧須自行負責，必要時請諮詢合格的財務顧問。
+    </div>
+    <div class="developer">
+      <div class="dev-studio">交給我科技工作室</div>
+      <div class="dev-en">Handle by Me Tech Studio</div>
+      <div class="dev-en">2026</div>
+      <div>聯繫方式</div>
+      <div><a href="mailto:contact@handlebyme.com">contact@handlebyme.com</a></div>
+    </div>
+  </footer>
+</main>
+
+<div class="backdrop" id="backdrop" role="dialog" aria-modal="true" aria-label="股票詳細分析">
+  <div class="sheet" id="sheet"></div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
