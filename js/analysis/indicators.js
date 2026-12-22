@@ -1,0 +1,69 @@
+function mean(values) {
+  // 避免 0.1 等小數加總的尾差，使完全平盤被判為站上／跌破均線。
+  return Number((values.reduce((sum, v) => sum + v, 0) / values.length).toPrecision(12))
+}
+
+function movingAverage(values, n) {
+  if (values.length < n) return null
+  const window = values.slice(-n)
+  return window.every(Number.isFinite) ? mean(window) : null
+}
+
+export function maSeries(closes, n) {
+  return closes.map((_, i) => (i + 1 < n ? null : movingAverage(closes.slice(i - n + 1, i + 1), n)))
+}
+
+// Cutler RSI 使用最近 14 次收盤變化，不做 Wilder 指數平滑。
+function rsi14(values) {
+  if (values.length < 15) return null
+  let gains = 0,
+    losses = 0
+  for (let i = values.length - 14; i < values.length; i++) {
+    const diff = values[i] - values[i - 1]
+    if (diff > 0) gains += diff
+    else losses -= diff
+  }
+  return gains + losses === 0 ? 50 : (gains / (gains + losses)) * 100
+}
+
+function volumeRatio(rows) {
+  const volume = rows.at(-1).volume
+  const previous = rows.slice(-21, -1).map((r) => r.volume)
+  if (previous.length < 20 || ![volume, ...previous].every((v) => Number.isFinite(v) && v >= 0)) {
+    return null
+  }
+  const average = mean(previous)
+  return average > 0 ? volume / average : null
+}
+
+export function indicators(rows, { comparableCount, closes, price }) {
+  const recent = closes.slice(closes.length - comparableCount)
+  const ma5 = movingAverage(recent, 5)
+  const ma20 = movingAverage(recent, 20)
+  const ma60 = movingAverage(recent, 60)
+  const hi20 = ma20 === null ? null : Math.max(...recent.slice(-20))
+  const lo20 = ma20 === null ? null : Math.min(...recent.slice(-20))
+  const hi60 = ma60 === null ? null : Math.max(...recent.slice(-60))
+  const lo60 = ma60 === null ? null : Math.min(...recent.slice(-60))
+  const pos20 = hi20 === null ? null : hi20 === lo20 ? 50 : ((price - lo20) / (hi20 - lo20)) * 100
+  const bias20 = ma20 === null ? null : Number((((price - ma20) / ma20) * 100).toFixed(8))
+  // 區間含當日，突破與報酬率須額外取前 20 個收盤，不可包含當日。
+  const priorHigh20 = comparableCount < 21 ? null : Math.max(...recent.slice(-21, -1))
+  const ret20 = comparableCount < 21 ? null : (price / recent.at(-21) - 1) * 100
+  const volRatio = comparableCount < 21 ? null : volumeRatio(rows)
+  return {
+    ma5,
+    ma20,
+    ma60,
+    hi20,
+    lo20,
+    hi60,
+    lo60,
+    pos20,
+    bias20,
+    priorHigh20,
+    ret20,
+    rsi: rsi14(recent),
+    volRatio
+  }
+}

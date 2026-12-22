@@ -1,0 +1,324 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { activeSymbols, createCatalog, createState, viewOf } from '../js/store/state.js'
+import { createCache } from '../js/services/cache.js'
+import { createMarket, freshness, shouldCheck, updateSummary } from '../js/services/market.js'
+import { marketSession } from '../js/services/tradingCalendar.js'
+
+const json = (name) => JSON.parse(readFileSync(new URL('../data/' + name + '.json', import.meta.url)))
+const catalog = createCatalog(json('stocks'), json('categories'))
+const calendar = json('holidays')
+const now = Date.parse('2026-12-22T17:00:00+08:00')
+const session = marketSession(now, calendar)
+
+function memory() {
+  const map = new Map()
+  return {
+    getItem: (k) => map.get(k) || null,
+    setItem: (k, v) => map.set(k, v),
+    removeItem: (k) => map.delete(k)
+  }
+}
+
+function history(date = session.expectedDate, price = 101, length = 60) {
+  const rows = []
+  for (let t = Date.parse(date); rows.length < length; t -= 86400000) {
+    const d = new Date(t).toISOString().slice(0, 10)
+    if (calendar['2026'].closed.includes(d) || [0, 6].includes(new Date(t).getUTCDay())) continue
+    const close = d === date ? price : 100
+    rows.unshift({ date: d, open: close, low: close, high: close, close, volume: 100 })
+  }
+  return { rows, source: 'FinMind' }
+}
+
+function setup(handler, favorites = [], storage = memory()) {
+  const state = createState(favorites, session)
+  const cache = createCache(storage)
+  const notices = []
+  const market = createMarket({
+    state,
+    info: catalog.info,
+    cache,
+    history: handler,
+    changed: () => {},
+    notify: (a) => notices.push(a),
+    now: () => now
+  })
+  return { state, cache, market, notices, storage }
+}
+
+test('TT-001/002/015 首頁只抓大盤及最愛，全部股票按頁查詢且不重複收藏', () => {
+  const state = createState([], session)
+  const scope = () => activeSymbols(state, viewOf(state, catalog))
+  assert.deepEqual(scope(), ['TAIEX'])
+  assert.equal(catalog.entries.size, catalog.codes.length)
+  assert.ok(catalog.entries.size > 2000)
+  state.favorites = ['2330', '6488', '2887Z1']
+  assert.deepEqual(scope(), ['TAIEX', ...state.favorites])
+  state.tab = '權值股'
+  assert.deepEqual(scope().sort(), ['TAIEX', '2330', '6488', '2887Z1', '2317', '2454'].sort())
+  state.tab = '全部股票'
+  const first = viewOf(state, catalog)
+  assert.equal(first.codes.length, 12)
+  assert.equal(first.totalPages, Math.ceil(catalog.codes.length / 12))
+  state.page = 2
+  assert.ok(viewOf(state, catalog).codes.every((c) => !first.codes.includes(c)))
+  state.query = '臺積電'
+  assert.equal(viewOf(state, catalog).matches[0], '2330')
+  state.query = '2887z1'
+  assert.equal(viewOf(state, catalog).matches[0], '2887Z1')
+})
+
+test('TT-003 舊收藏僅載入合法代碼並去重，舊版行情不當最新快取', () => {
+  const storage = memory()
+  const cache = createCache(storage)
+  storage.setItem(
+    'tw-stock-favorites-v1',
+    JSON.stringify({ v: 3, favorites: ['2330', '2330', '0050', 'TAIEX', null, 1] })
+  )
+  assert.deepEqual(cache.favorites(), ['2330', '0050'])
+  storage.setItem('tw-stock-data-cache-v1', JSON.stringify({ quotes: [history()] }))
+  assert.equal(cache.quote('2330', now), null)
+  storage.setItem('tw-stock-favorites-v1', '{broken')
+  assert.deepEqual(cache.favorites(), [])
+  assert.equal(cache.saveFavorites(['0050']), true)
+  assert.deepEqual(cache.favorites(), ['0050'])
+  const quote = { ...history(), fetchedAt: now }
+  cache.saveQuote('2330', quote)
+  assert.equal(cache.quote('2330', now).rows.length, 60)
+  assert.equal(cache.quote('2330', now - 1), null)
+  cache.saveQuote('2330', { ...quote, rows: [{ date: '2026-12-22', close: 0 }] })
+  assert.equal(cache.quote('2330', now), null)
+})
+
+test('TT-003 儲存空間不足或無法使用時仍能查行情和在記憶體去重', async () => {
+  const broken = () => {
+    throw new Error('quota')
+  }
+  const { cache, market, notices } = setup(() => history(), ['2330'], { getItem: broken, setItem: broken })
+  assert.deepEqual(cache.favorites(), [])
+  assert.equal(cache.saveFavorites(['2330']), false)
+  const result = await market.request('2330')
+  assert.equal(result.status, 'current')
+  assert.equal(result.persisted, false)
+  await market.request('2330', { force: true })
+  assert.equal(notices.length, 1)
+})
+
+test('TT-003/005 已驗證的快取可重用，逾時、跨交易日或手動更新才重查', async () => {
+  let calls = 0
+  const quote = () => {
+    calls++
+    return history()
+  }
+  const { storage, market } = setup(quote)
+  const first = await market.request('2330')
+  assert.equal(first.unchanged, false)
+  const reload = setup(quote, [], storage)
+  const cached = await reload.market.request('2330')
+  assert.equal(calls, 1)
+  assert.equal(cached.status, 'current')
+  assert.equal(shouldCheck(cached, session, now + 14400000), true)
+  assert.equal(shouldCheck(cached, { ...session, expectedDate: '2026-12-23' }, now), true)
+  assert.equal((await reload.market.request('2330', { force: true })).unchanged, true)
+  assert.equal(calls, 2)
+})
+
+test('TT-004/005 盤後來源只有昨天的行情時等待發布，十分鐘後可再查，過期日線不發通知', async () => {
+  const { market, notices } = setup(() => history('2026-12-21'), ['2330'])
+  const r = await market.request('2330')
+  assert.equal(r.status, 'pending')
+  assert.equal(shouldCheck(r, session, now + 599999), false)
+  assert.equal(shouldCheck(r, session, now + 600000), true)
+  assert.equal(notices.length, 0)
+  assert.equal(freshness('2026-12-18', session), 'stale')
+  assert.equal(freshness('2026-12-22', { ...session, verified: false }), 'cached')
+  assert.match(updateSummary([r], session).status, /等待盤後/)
+})
+
+test('TT-005 空資料、未來日期、倒退或不完整回應不能覆蓋現有資料', async () => {
+  const replies = [
+    history(),
+    history('2026-12-21'),
+    { rows: [] },
+    history('2026-12-23', 1, 1),
+    history('2026-12-22', 1, 1)
+  ]
+  const { market, cache } = setup(() => replies.shift())
+  await market.request('TAIEX')
+  for (let i = 0; i < 4; i++) {
+    const record = await market.request('TAIEX', { force: true })
+    assert.equal(record.status, 'error')
+    assert.equal(record.analysis.price, 101)
+    assert.equal(cache.quote('TAIEX', now).rows.at(-1).close, 101)
+    assert.match(updateSummary([record], session).status, /失敗/)
+    assert.match(updateSummary([record, { status: 'current' }], session).status, /部分行情更新失敗/)
+  }
+})
+
+test('TT-012 跨頁重載同日同股同訊號只通知一次，移除後不再通知', async () => {
+  let price = 101
+  const fetch = () => history(session.expectedDate, price)
+  const first = setup(fetch, ['2330'])
+  await first.market.request('TAIEX')
+  await first.market.request('0050')
+  assert.equal(first.notices.length, 0)
+  await first.market.request('2330')
+  assert.equal(first.notices.length, 1)
+  const second = setup(fetch, ['2330'], first.storage)
+  const force = () => second.market.request('2330', { force: true })
+  await force()
+  assert.equal(second.notices.length, 0)
+  price = 99
+  await force()
+  assert.equal(second.notices[0].signalKey, 'weak')
+  second.state.favorites = []
+  price = 101
+  await force()
+  assert.equal(second.notices.length, 1)
+})
+
+test('TT-013 同股共用請求，跨收盤時間舊回應無法覆寫大盤', async () => {
+  let finish
+  const { market, state, cache } = setup((_, { expectedDate }) => {
+    if (expectedDate === '2026-12-21')
+      return new Promise((resolve) => {
+        finish = resolve
+      })
+    return history()
+  })
+  market.setSession(marketSession(now - 5 * 3600000, calendar))
+  const early = market.request('TAIEX')
+  assert.equal(early, market.request('TAIEX'))
+  market.setSession(session)
+  await market.request('TAIEX')
+  finish(history('2026-12-21', 98))
+  await early
+  assert.equal(state.records.TAIEX.analysis.price, 101)
+  assert.equal(cache.quote('TAIEX', now).rows.at(-1).date, '2026-12-22')
+})
+
+test('TT-013 每批最多同時處理四檔', async () => {
+  let running = 0,
+    peak = 0
+  const { market } = setup(async () => {
+    peak = Math.max(peak, ++running)
+    await new Promise((resolve) => setImmediate(resolve))
+    running--
+    return history()
+  })
+  await Promise.all(catalog.codes.slice(0, 12).map((code) => market.request(code)))
+  assert.equal(peak, 4)
+})
+
+test('TT-004 請求期間剛收盤，不採用舊交易日回應或發送過時通知', async () => {
+  let finish
+  let at = marketSession(now - 5 * 3600000, calendar)
+  const state = createState(['2330'], at)
+  const notices = []
+  let next
+  const market = createMarket({
+    state,
+    info: catalog.info,
+    cache: createCache(memory()),
+    getSession: () => at,
+    history: (_, { expectedDate }) =>
+      expectedDate === '2026-12-21'
+        ? new Promise((resolve) => {
+            finish = resolve
+          })
+        : history(session.expectedDate, 99),
+    changed() {},
+    notify: (a) => notices.push(a.date),
+    onRollover() {
+      next = market.request('2330')
+    }
+  })
+  const old = market.request('2330')
+  at = session
+  finish(history('2026-12-21'))
+  await old
+  await next
+  assert.equal(state.records['2330'].analysis.price, 99)
+  assert.deepEqual(notices, ['2026-12-22'])
+})
+
+test('TT-005 跨日僅一筆或同日還原依據查詢失敗時保護既有完整快取', async () => {
+  const gap = history()
+  Object.assign(gap.rows.at(-1), { nonComparable: true, spread: null })
+  const replies = [
+    history('2026-12-21'),
+    history(session.expectedDate, 99, 1),
+    history(),
+    { ...gap, warning: '無法完整核對除權息' }
+  ]
+  const { market, cache } = setup(() => replies.shift())
+  const fetch = () => market.request('2330', { force: true })
+  await fetch()
+  assert.equal((await fetch()).status, 'error')
+  assert.equal(cache.quote('2330', now).rows.length, 60)
+  await fetch()
+  assert.equal((await fetch()).status, 'error')
+  assert.equal(cache.quote('2330', now).rows.at(-1).nonComparable, false)
+})
+
+test('TT-013 切頁後略過排隊中的舊頁，點選詳情能優先查詢', async () => {
+  const calls = []
+  const { state, market } = setup(async ({ code }) => {
+    calls.push(code)
+    await new Promise((resolve) => setImmediate(resolve))
+    return history()
+  })
+  const codes = catalog.codes.slice(0, 20)
+  const jobs = codes.map((code) => market.request(code))
+  market.keepQueued(codes.slice(12))
+  assert.equal(market.request(codes.at(-1), { priority: true }), jobs.at(-1))
+  await Promise.all(jobs)
+  assert.equal(calls[4], codes.at(-1))
+  assert.equal(calls.length, 12)
+  assert.equal(state.records[codes[5]], undefined)
+})
+
+test('TT-003/005 上一次更新失敗後重載須再查詢，不能直接恢復快取訊號', async () => {
+  const { market, storage } = setup(() => history())
+  await market.request('2330')
+  const offline = () => {
+    throw new Error('離線')
+  }
+  const failed = setup(offline, ['2330'], storage)
+  await failed.market.request('2330', { force: true })
+  const retry = setup(offline, ['2330'], storage)
+  retry.market.loadCache('2330')
+  assert.equal(retry.state.records['2330'].status, 'cached')
+  const record = await retry.market.request('2330')
+  assert.equal(record.status, 'error')
+  assert.equal(record.analysis.price, 101)
+  assert.equal(retry.notices.length, 0)
+})
+
+test('TT-003 行情快取寫入超額時只清理最舊行情，保留收藏與其他設定', () => {
+  const storage = {
+    getItem(k) {
+      return this[k]
+    },
+    setItem(k, v) {
+      if (!(k in this) && Object.keys(this).length > 6) throw new Error('quota')
+      this[k] = v
+    },
+    removeItem(k) {
+      delete this[k]
+    },
+    appSettings: 'unrelated'
+  }
+  const cache = createCache(storage)
+  cache.saveFavorites(['2330'])
+  const data = history()
+  cache.saveQuote('2330', { ...data, fetchedAt: now - 1 })
+  cache.saveQuote('TAIEX', { ...data, fetchedAt: now })
+  assert.ok(cache.saveQuote('0050', { ...data, fetchedAt: now }))
+  assert.deepEqual(cache.favorites(), ['2330'])
+  assert.equal(storage.appSettings, 'unrelated')
+  assert.equal(cache.quote('2330', now), null)
+  assert.equal(cache.quote('TAIEX', now).rows.length, 60)
+})

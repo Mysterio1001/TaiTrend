@@ -19,9 +19,9 @@
     <p class="hero-question">今天台股怎麼看？</p>
     <div class="market" id="market"></div>
     <div class="statusbar">
-      <span id="data-status"><span class="dot snap"></span>載入中…</span>
+      <span id="data-status" role="status"><span class="dot pending"></span>載入中…</span>
       <span id="data-time"></span>
-      <button class="refresh-btn" id="refresh-btn" type="button">嘗試更新資料</button>
+      <button class="refresh-btn" id="refresh-btn" type="button">更新行情</button>
     </div>
     <div class="api-alert" id="api-alert" role="alert" hidden>
       <div class="api-alert-text">
@@ -40,7 +40,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
       趨勢通知
     </h2>
-    <p class="hint">只看你的「我的最愛」，系統依均線、RSI 與成交量自動整理。紅色＝可以留意進場的時機，黃色＝漲太熱、考慮出場或減碼，綠色＝趨勢偏弱、先觀望。點任何一則看完整分析；增刪最愛後，通知會即時重新計算。</p>
+    <p class="hint">只統計我的最愛中符合交易日且資料完整的標的。紅色代表留意進場，黃色代表過熱，綠色代表趨勢偏弱。點通知查看判斷依據。</p>
     <div class="alert-list" id="alert-list"></div>
   </section>
 
@@ -49,12 +49,12 @@
     <div class="spacer"></div>
     <select id="sort" aria-label="排序方式">
       <option value="score">依多空溫度排序</option>
-      <option value="change">依今日漲跌排序</option>
+      <option value="change">依收盤漲跌幅排序</option>
       <option value="code">依代號排序</option>
     </select>
     <form class="searchbox" id="search-form" role="search">
       <input id="search-input" type="search" inputmode="text" autocomplete="off"
-        placeholder="搜尋名稱或代號，如 長榮、2603" aria-label="搜尋股票代號或名稱">
+        placeholder="名稱或代號，如長榮、2603" aria-label="搜尋股票代號或名稱">
       <button class="search-btn" id="search-btn" type="submit">搜尋</button>
     </form>
   </div>
@@ -67,23 +67,24 @@
     <div id="search-list"></div>
   </section>
   <p class="section-note" id="section-note"></p>
-  <section class="grid" id="grid" aria-live="polite"></section>
+  <section class="grid" id="grid" role="tabpanel" aria-label="股票清單"></section>
 
   <section class="glossary">
     <h2>新手小辭典</h2>
     <p class="intro">看不懂卡片上的詞？點開下面幾項，用白話講給你聽。</p>
-    <details><summary>什麼是「均線」（MA20、MA60）？</summary>
-      <p>把過去 20 天（或 60 天）的收盤價平均起來連成的線，代表「大家最近的平均買進成本」。股價站在均線之上，代表多數人是賺錢的，趨勢偏多；跌破均線，代表多數人開始虧損，要提高警覺。MA20 看短期、MA60 看中期。</p></details>
-    <details><summary>什麼是 RSI？為什麼超過 70 要小心？</summary>
-      <p>RSI 是 0 到 100 的「熱度計」。超過 70 代表最近漲得又快又急，短線過熱，隨時可能拉回休息；低於 30 代表跌過頭，可能出現反彈。它不是買賣訊號本身，而是提醒你「現在追進去，風險比較高」。</p></details>
-    <details><summary>成交量放大代表什麼？</summary>
-      <p>量就是今天有多少人買賣。漲的時候量放大，代表買盤積極、漲勢有人支持；漲的時候量縮小，可能是買盤無力。跌的時候量放大，則代表賣壓沉重。本站用「今天量 ÷ 近 20 天平均量」來判斷。</p></details>
-    <details><summary>ETF 和個股有什麼不同？</summary>
-      <p>ETF 是一籃子股票的組合，例如 0050 同時持有台灣最大的 50 家公司。買一張 ETF 等於分散投資很多家公司，單一公司出事的影響小很多，通常比個股穩健，適合新手當核心配置。高股息 ETF（如 0056、00878）則偏重配息較多的公司。</p></details>
-    <details><summary>「分批進場」是什麼意思？</summary>
-      <p>不要一次把錢全部買完，而是分成 2～3 份，隔一段時間或跌到某個價位再買下一份。好處是就算買完就跌，你還有子彈在更低的價格加碼，平均成本會比較好看，心情也比較穩。</p></details>
-    <details><summary>出場一定要全賣嗎？</summary>
-      <p>不用。出場可以是「先賣一半，把獲利放口袋」，剩下的繼續看。設定好自己能接受的停損（例如跌破 MA20 就減碼），比猜最高點更重要——沒有人能每次都賣在最高點。</p></details>
+    <details><summary>什麼是均線？</summary>
+      <p>MA5、MA20 和 MA60 分別是最近 5、20 和 60 個交易日的平均收盤價。價格高於均線，代表它高於這段期間的平均，無法據此推算多少人賺錢。天數不足時會顯示「—」。</p></details>
+    <details><summary>RSI 怎麼看？</summary>
+      <p>本站將最近 14 次收盤上漲幅度加總，除以所有漲跌幅度絕對值的總和，再乘以 100。完全平盤時記為 50。RSI 達 72 列入過熱觀察，低於或等於 32 且收盤高於月線才符合跌深反彈條件。達到門檻不保證反轉。</p></details>
+    <details><summary>成交量放大等於突破嗎？</summary>
+      <p>成交量記錄成交股數或受益權單位，同一人可以交易多次。量比是最新成交量除以前 20 個交易日平均量。收盤高於前 20 個交易日的最高收盤，且量比達 1.3 倍，才符合突破帶量條件。若同時過熱，會優先提醒風險。</p></details>
+    <details><summary>多空溫度怎麼算？</summary>
+      <p>從 50 分起算，收盤與月線的比較加減 12 分，月線高於季線加 10 分、低於減 6 分，5 日線與月線比較加減 6 分，相等不調整。RSI 與 50 的差乘 0.35，最多加減 10 分。20 日漲跌百分點乘 0.5，最多加減 8 分。量比達 1.3 倍再依漲跌加減 5 分。最後四捨五入，限制在 4 到 96 分。</p>
+      <p>分數用於比較技術指標的強弱，沒有換算成勝率。當股價高出月線至少 9% 或 RSI 達 72 時，即使分數高也會提醒過熱。</p></details>
+    <details><summary>為什麼有些 ETF 沒有進出場訊號？</summary>
+      <p>股票型、債券型、槓桿、反向與期貨 ETF 承受的風險不同。槓桿與反向 ETF 每日重新平衡，長期報酬會偏離指數期間報酬的固定倍數。期貨 ETF 還有轉倉成本。本站對這三類商品只顯示行情及可計算的指標。</p></details>
+    <details><summary>為什麼走勢圖比預期短？</summary>
+      <p>報價顯示實際收盤價。遇除權息或分割，若能核對事件參考價，圖表與均線會將過去價格換算至目前基準。缺少可靠比價依據時，從斷點後重新計算。至少需要 60 筆連續可比收盤和有效量能才會評分。</p></details>
   </section>
 
   <p class="sources" id="sources"></p>
@@ -110,6 +111,13 @@
 </div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 
-<script src="js/app.js"></script>
+<noscript>請啟用 JavaScript 以查詢日線資料。</noscript>
+<script>
+  if (location.protocol === 'file:') {
+    document.getElementById('data-status').textContent = '請在專案資料夾執行 npm start，再開啟 http://localhost:8000。'
+    document.getElementById('refresh-btn').hidden = true
+  }
+</script>
+<script type="module" src="js/main.js"></script>
 </body>
 </html>
