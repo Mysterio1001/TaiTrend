@@ -1,9 +1,19 @@
-import { normalizeRows } from '../api/rows.js'
+import { normalizeRows, HISTORY_LENGTH } from '../api/rows.js'
+import { strategies } from '../analysis/strategies.js'
 import { symbolPattern } from '../store/state.js'
 
 const FAVORITES = 'tw-stock-favorites-v1'
 const QUOTE = 'taitrend-quote-v2:'
 const NOTICES = 'taitrend-alerts-v1'
+const MODE = 'taitrend-mode-v1'
+const STOCK_VIEW = 'taitrend-stock-view-v1'
+
+// 三年行情以陣列保存，讀取時仍以物件格式驗證，並相容舊版 120 日快取。
+function unpack(row) {
+  if (!Array.isArray(row)) return row
+  const [date, open, high, low, close, volume, spread, adjustedClose, nonComparable] = row
+  return { date, open, high, low, close, volume, spread, adjustedClose, nonComparable }
+}
 
 export function createCache(storage) {
   function read(key) {
@@ -40,10 +50,12 @@ export function createCache(storage) {
       !raw.source
     )
       return null
-    const rows = normalizeRows(raw.rows)
+    if (!Array.isArray(raw.rows)) return null
+    const rows = normalizeRows(raw.rows.map(unpack))
     if (!rows.length || rows.length !== raw.rows.length) return null
     const warning = typeof raw.warning === 'string' ? raw.warning : ''
-    return { source: raw.source, fetchedAt: raw.fetchedAt, warning, rows, needsRefresh: !!raw.needsRefresh }
+    const needsRefresh = !!raw.needsRefresh || raw.historyLength !== HISTORY_LENGTH
+    return { source: raw.source, fetchedAt: raw.fetchedAt, warning, rows, needsRefresh }
   }
 
   function markFailed(code, fetchedAt) {
@@ -56,7 +68,18 @@ export function createCache(storage) {
   // 空間不足時只淘汰本站較早的行情，保留收藏與其他網站設定。
   function saveQuote(code, { source, fetchedAt, rows, warning = '' }) {
     const key = QUOTE + code
-    const data = { code, source, fetchedAt, rows, warning }
+    const packed = rows.map((r) => [
+      r.date,
+      r.open,
+      r.high,
+      r.low,
+      r.close,
+      r.volume,
+      r.spread,
+      r.adjustedClose,
+      r.nonComparable
+    ])
+    const data = { code, source, fetchedAt, rows: packed, warning, historyLength: HISTORY_LENGTH }
     if (write(key, data)) return true
     try {
       const old = Object.keys(storage)
@@ -74,8 +97,8 @@ export function createCache(storage) {
   }
 
   const notices = new Set()
-  function firstNotice({ code, date, signal }) {
-    const id = code + ':' + signal
+  function firstNotice({ code, date, signal, mode = 'swing' }) {
+    const id = code + ':' + mode + ':' + signal
     const saved = read(NOTICES)
     const sent = saved?.date === date && Array.isArray(saved.sent) ? saved.sent : []
     if (notices.has(date + id) || sent.includes(id)) return false
@@ -84,6 +107,13 @@ export function createCache(storage) {
     return true
   }
   return {
+    mode() {
+      const value = read(MODE)
+      return typeof value === 'string' && Object.hasOwn(strategies, value) ? value : 'swing'
+    },
+    saveMode: (mode) => typeof mode === 'string' && Object.hasOwn(strategies, mode) && write(MODE, mode),
+    stockView: () => (read(STOCK_VIEW) === 'list' ? 'list' : 'card'),
+    saveStockView: (view) => ['card', 'list'].includes(view) && write(STOCK_VIEW, view),
     favorites,
     saveFavorites: (list) => write(FAVORITES, { v: 3, favorites: list }),
     quote,

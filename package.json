@@ -6,7 +6,10 @@
   "description": "TaiTrend — 台股新手投資分析（FinMind、證交所與櫃買中心日線）",
   "scripts": {
     "start": "python3 -B scripts/serve.py",
-    "test": "node --test tests/*.test.js && python3 -B -m unittest discover -s tests -p '*_test.py'",
+    "test": "node --test tests/*.test.js tests/backtest/*.test.js && python3 -B -m unittest discover -s tests -p '*_test.py'",
+    "test:backtest": "node --test tests/backtest/*.test.js",
+    "history": "node scripts/download-history.js",
+    "backtest": "node scripts/run-backtest.js",
     "test:browser": "node scripts/browser-check.cjs http://127.0.0.1:8000/",
     "stocks:check": "python3 -B scripts/update-stocks.py --check",
     "stocks:update": "python3 -B scripts/update-stocks.py"

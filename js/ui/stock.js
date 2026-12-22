@@ -3,6 +3,7 @@ import { symbolPattern } from '../store/state.js'
 import {
   canSignal,
   changeText,
+  directionOf,
   escape,
   metadata,
   nameCode,
@@ -11,6 +12,7 @@ import {
   retry,
   signalTag,
   star,
+  statusLabel,
   unavailable
 } from './format.js'
 
@@ -25,12 +27,16 @@ function heading(info, detail = false) {
     <div class="desc">${description(info)}</div></div>`
 }
 
-function priceRow(a) {
-  if (!a) return ''
-  return `<div class="price-row"><span class="price num">${number(a.price)}</span>${changeText(a)}</div>`
+function priceText(a) {
+  return `<span class="price num ${directionOf(a?.change)}">${number(a?.price)}</span>`
 }
 
-function verdict(record, expectedDate) {
+function priceRow(a) {
+  if (!a) return ''
+  return `<div class="price-row">${priceText(a)}${changeText(a)}</div>`
+}
+
+function verdict(record, expectedDate, detail = false) {
   const a = record?.analysis
   if (record?.status !== 'current' || !a) {
     return `<p class="plain">${unavailable(record, expectedDate)}</p>`
@@ -39,28 +45,37 @@ function verdict(record, expectedDate) {
     ? `
     <span class="trend ${escape(a.trendKey)}">${escape(a.trend)}</span>
     <span class="meter" aria-hidden="true"><i style="width:${Number(a.score)}%"></i></span>
-    <span class="score-txt">多空溫度 ${escape(a.score)}</span>`
+    ${detail ? `<span class="score-txt">多空溫度 ${a.score} 分</span>` : `<a class="score-txt" href="#temperature">多空溫度 ${a.score} 分</a>`}`
     : ''
   return `<div class="verdict">${signalTag(a)}${score}</div><p class="plain">${escape(a.plain)}</p>`
 }
 
 function stats(a, detail = false) {
   if (!a) return ''
+  const s = a.strategy
+  const reference = s.referenceDays
   const items = [
-    ['月線 MA20', number(a.ma20)],
-    ['RSI', number(a.rsi)],
-    ['量能', Number.isFinite(a.volRatio) ? number(a.volRatio) + ' 倍' : '—'],
-    ['近 20 日漲跌', percent(a.ret20)]
+    ['MA' + reference, number(a.reference)],
+    ['RSI' + s.rsiPeriod, number(a.rsi)],
+    ['量比', Number.isFinite(a.volRatio) ? number(a.volRatio) + ' 倍' : '—'],
+    [`近 ${a.returnDays} 日漲跌`, percent(a.periodReturn)]
   ]
   if (!detail) {
     return `<div class="mini-stats">${items
       .map(([k, v]) => `<span>${k} <b class="num">${v}</b></span>`)
       .join('')}</div>`
   }
-  items.splice(1, 0, ['季線 MA60', number(a.ma60)])
+  const names = { 5: '週線', 10: '雙週線', 20: '月線', 60: '季線', 120: '半年線', 240: '年線' }
+  items.splice(0, 1, ...s.ma.map((n) => [names[n] + ' MA' + n, number(a['ma' + n])]))
   const range =
-    Number.isFinite(a.lo60) && Number.isFinite(a.hi60) ? `${number(a.lo60)} ～ ${number(a.hi60)}` : '—'
-  items.push(['近 60 日收盤區間', range])
+    Number.isFinite(a.rangeLow) && Number.isFinite(a.rangeHigh)
+      ? `${number(a.rangeLow)} ～ ${number(a.rangeHigh)}`
+      : '—'
+  items.push(
+    [`MA${reference} 乖離率`, percent(a.referenceBias)],
+    ['MACD 柱狀值', number(a.macd?.histogram)],
+    [`近 ${a.rangeDays} 日收盤區間`, range]
+  )
   return `<div class="stat-grid">${items
     .map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v num">${v}</div></div>`)
     .join('')}</div>`
@@ -71,11 +86,38 @@ export function card(info, favorite, record, expectedDate) {
   const action = a ? '看完整分析' : record ? '查看資料狀態' : '查詢並看分析'
   return `<article class="card">
     <div class="card-top">${heading(info)}${star(info, favorite)}</div>
-    ${metadata(record)}${priceRow(a)}${a ? chart(a, true) : ''}
+    ${record?.status === 'current' ? '' : quoteWarning(record)}${priceRow(a)}${a ? chart(a, true) : ''}
     ${verdict(record, expectedDate)}${stats(a)}
     <div class="card-actions">${retry(info.code, record)}
       <button type="button" class="detail-btn" data-open="${escape(info.code)}">${action}</button>
     </div></article>`
+}
+
+// 僅在行情待確認時提示狀態及舊價格日期，完整來源與取得時間留在詳情。
+function quoteWarning(record) {
+  const date = record?.analysis?.date
+  return `<span class="quote-warning">${statusLabel(record)}${date ? ' · ' + escape(date) : ''}</span>`
+}
+
+export function stockRow(info, favorite, record) {
+  const a = record?.analysis
+  const current = record?.status === 'current' && a
+  const five = a?.ret5
+  const score = canSignal(record)
+    ? `<a class="score-txt" href="#temperature" aria-label="多空溫度 ${a.score} 分">${a.score} 分</a>`
+    : '—'
+  return `<tr class="stock-row">
+    <th scope="row"><div class="row-name">${star(info, favorite)}<span>${nameCode(info)}</span></div></th>
+    <td class="row-price">${priceText(a)}</td>
+    <td class="row-change">${a ? changeText(a) : '—'}</td>
+    <td class="row-five"><span class="row-label">近 5 日</span><span class="num return-5d ${directionOf(five)}">${percent(five)}</span></td>
+    <td class="row-signal">${current ? signalTag(a) : quoteWarning(record)}</td>
+    <td class="row-temp"><span class="row-label">溫度</span>${score}</td>
+    <td class="row-actions">${retry(info.code, record)}
+      <button type="button" class="row-detail" data-open="${escape(info.code)}"
+        aria-label="查看完整分析 ${escape(info.name)} ${escape(info.code)}">查看完整分析</button>
+    </td>
+  </tr>`
 }
 
 export function searchItem(info, favorite, record) {
@@ -100,29 +142,66 @@ export function noMatches(query) {
 export function sheetHeader(info, favorite) {
   return `<div class="sheet-head">${heading(info, true)}${star(info, favorite, true)}
     <button type="button" class="close-btn" id="close-sheet" aria-label="關閉">✕</button>
-    </div><div class="sheet-content"></div>`
+    </div>
+    <div class="sheet-mode">
+      <div class="mode-tabs" role="tablist" aria-label="比較週期，切換會同步套用至全站"></div>
+    </div>
+    <div class="sheet-content" id="detail" role="tabpanel"></div>
+    <div class="sheet-history"></div>`
 }
 
 function signalBox(style, title, text) {
   return `<div class="signal-box ${style}"><b class="head">${title}</b>${escape(text)}</div>`
 }
 
-export function sheetContent(code, record, expectedDate) {
+function researchSection(data, isETF) {
+  if (!data) return ''
+  const title = isETF ? 'ETF 配息與基金資料' : '公司獲利與估值'
+  if (data.loading)
+    return `<section class="research" role="status"><h3>${title}</h3>正在查詢公開資料…</section>`
+  const items = data.items
+    .map(
+      ({ label, value, date, note }) =>
+        `<div class="stat"><div class="k">${escape(label)}</div><div class="v num">${escape(value)}</div>
+     <div class="data-meta">${escape(date)}</div><p>${escape(note)}</p></div>`
+    )
+    .join('')
+  const links = (data.links || [])
+    .filter(({ url }) => /^https:\/\//.test(url))
+    .map(
+      ({ label, url }) =>
+        `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${escape(label)} ↗</a>`
+    )
+    .join('')
+  const note = isETF ? '配息與基金費用需分開看。' : '季報標示季末日期，月營收標示所屬月份。'
+  return `<section class="research"><h3>${title}</h3>
+    <p class="data-meta">${data.source ? escape(data.source) + ' · ' : ''}${note}以下資料不計入技術評分。</p>
+    ${items ? `<div class="stat-grid">${items}</div>` : ''}
+    ${data.warning ? `<p>${escape(data.warning)}</p>` : ''}
+    <div class="research-actions">${links}
+      <button type="button" class="tab" data-research>${items ? '更新' : '重新查詢'}${isETF ? '配息' : '財報'}</button>
+    </div></section>`
+}
+
+export function sheetContent(code, record, expectedDate, { research, isETF, chartInterval } = {}) {
   const a = record?.analysis
+  const long = a?.mode === 'longTerm'
+  const supplement = researchSection(research, isETF)
   const status = `<p class="desc">${metadata(record)}</p>${priceRow(a)}
-    ${verdict(record, expectedDate)}${retry(code, record)}`
-  if (!a) return status
+    ${verdict(record, expectedDate, true)}${retry(code, record)}`
+  if (!a) return status + supplement
   const decisions = canSignal(record)
     ? `
     <h3>判斷依據</h3><ul class="reasons">${a.reasons.map((r) => `<li>${escape(r)}</li>`).join('')}</ul>
-    <h3>進出場觀察</h3>
-    ${signalBox(a.signalKey === 'entry' ? 'entry' : 'neutral', '進場條件', a.entryText)}
-    ${signalBox(a.signalKey === 'exit' ? 'exit' : 'neutral', '出場條件', a.exitText)}`
+    <h3>${long ? '長期趨勢與風險' : '進出場觀察'}</h3>
+    ${signalBox(a.signalKey === 'entry' ? 'entry' : 'neutral', long ? '趨勢觀察' : '進場條件', a.entryText)}
+    ${signalBox(a.signalKey === 'exit' ? 'exit' : 'neutral', long ? '風險檢視' : '出場條件', a.exitText)}`
     : ''
   const note =
     a.dataNote && !(record.status === 'current' && a.plain.includes(a.dataNote))
       ? `<p class="data-meta">${escape(a.dataNote)}</p>`
       : ''
-  return `${status}${chart(a)}${note}${stats(a, true)}${decisions}
+  return `<p class="detail-mode"><b>${a.strategy.name} · ${a.strategy.holding}</b>　切換週期會同步更新全站</p>
+    ${status}${chart(a, false, chartInterval)}${note}${stats(a, true)}${supplement}${decisions}
     ${signalBox('neutral', escape(a.product) + '風險提醒', a.riskText)}`
 }

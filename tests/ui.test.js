@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { analyze } from '../js/analysis/index.js'
-import { chart } from '../js/ui/chart.js'
+import { chart, periodEnds } from '../js/ui/chart.js'
 import { pagination } from '../js/ui/index.js'
 import { alertItem, alertNote, market, summarize } from '../js/ui/overview.js'
-import { card, noMatches, searchItem, sheetContent, sheetHeader } from '../js/ui/stock.js'
+import { card, noMatches, searchItem, sheetContent, sheetHeader, stockRow } from '../js/ui/stock.js'
 
 const info = { code: '2330', name: '台積電', type: '股票', group: '權值股' }
 const rows = Array.from({ length: 60 }, (_, i) => ({
@@ -18,11 +18,7 @@ const current = {
   fetchedAt: Date.parse('2026-03-01T23:10:00Z'),
   analysis: analyze(info.code, rows, info)
 }
-const views = (record) => [
-  card(info, true, record),
-  searchItem(info, true, record),
-  sheetContent(info.code, record)
-]
+const listViews = (record) => [card(info, true, record), stockRow(info, true, record)]
 
 test('最愛總覽只計入可產生訊號的當期資料，未列入的原因分別統計', () => {
   const records = {
@@ -58,7 +54,7 @@ test('最愛超過九則通知時不截斷，移出後不再計入', () => {
   assert.deepEqual(summarize({ favorites, records }).alerts, favorites)
 })
 
-test('卡片、搜尋、通知與詳情同步使用同一筆行情與台北取得時間', () => {
+test('各畫面共用行情與訊號，僅搜尋、通知與詳情保留來源和台北取得時間', () => {
   for (const record of [
     current,
     {
@@ -67,29 +63,68 @@ test('卡片、搜尋、通知與詳情同步使用同一筆行情與台北取�
     }
   ]) {
     const a = record.analysis
-    for (const html of [...views(record), alertItem(info, record)]) {
-      for (const value of [
-        a.price.toFixed(2),
-        a.signal,
-        a.date,
-        'FinMind',
-        '2026/03/02',
-        '07:10',
-        '已更新'
-      ]) {
+    const detail = sheetContent(info.code, record)
+    const full = [searchItem(info, true, record), alertItem(info, record), detail]
+    const list = listViews(record)
+    for (const html of [...list, ...full]) {
+      assert.ok(html.includes(a.price.toFixed(2)))
+      assert.ok(html.includes(a.signal))
+    }
+    for (const html of list) assert.doesNotMatch(html, /FinMind|2026\/03\/02|07:10|已更新/)
+    for (const html of full) {
+      for (const value of [a.date, 'FinMind', '2026/03/02', '07:10', '已更新']) {
         assert.ok(html.includes(value), value)
       }
     }
-    const detail = sheetContent(info.code, record)
     assert.ok(detail.includes(a.entryText))
     assert.ok(detail.includes(a.exitText))
     assert.ok(detail.includes(a.riskText))
   }
 })
 
+test('卡片與條列現價依當日漲跌方向顯色，平盤與無法比價保留原色', () => {
+  for (const [change, direction] of [
+    [1, 'up'],
+    [-1, 'down'],
+    [0, 'flat'],
+    [null, 'flat']
+  ]) {
+    const record = { ...current, analysis: { ...current.analysis, change, ret5: -5 } }
+    for (const html of listViews(record)) assert.ok(html.includes(`class="price num ${direction}"`))
+  }
+})
+
+test('列表分開顯示當日與近五日漲跌、溫度、最愛與詳情入口，缺值以破折號表示', () => {
+  const data = structuredClone(rows)
+  data.at(-6).close = 105
+  const analysis = analyze(info.code, data, info)
+  const html = stockRow(info, true, { ...current, analysis })
+  assert.match(html, /台積電\s*<span[^>]*>2330</)
+  assert.match(html, /data-star="2330" aria-pressed="true"/)
+  assert.match(html, /data-open="2330"[^>]*>查看完整分析</)
+  assert.match(html, /\+1\.00%/)
+  assert.match(html, /近 5 日.*-3\.81%/)
+  assert.match(html, /price num up[\s\S]*return-5d down/)
+  assert.ok(html.includes('多空溫度 ' + analysis.score + ' 分'))
+  const short = { ...current, analysis: analyze(info.code, data.slice(-5), info) }
+  for (const record of [undefined, short]) {
+    const row = stockRow(info, false, record)
+    assert.match(row, /近 5 日.*>—</)
+    assert.match(row, /溫度.*>—</)
+    assert.doesNotMatch(row, /多空溫度|NaN|undefined/)
+  }
+})
+
 test('保留舊報價時不顯示舊訊號、分數、進出場條件，失敗可單檔重試', () => {
   for (const status of ['cached', 'loading', 'pending', 'stale', 'error']) {
-    for (const html of views({ ...current, status })) {
+    const record = { ...current, status }
+    const list = listViews(record)
+    for (const html of list) {
+      assert.ok(html.includes(current.analysis.date))
+      assert.doesNotMatch(html, /FinMind|07:10/)
+      if (status === 'stale') assert.match(html, /資料過期/)
+    }
+    for (const html of [...list, searchItem(info, true, record), sheetContent(info.code, record)]) {
       assert.match(html, /101\.00/)
       assert.doesNotMatch(html, /過熱留意出場|多空溫度|進出場觀察|已更新/)
       if (status === 'error') assert.match(html, /data-retry="2330"/)
@@ -158,6 +193,7 @@ test('搜尋清單外合法代號可查詢，外部名稱、狀態及查詢字�
   for (const html of [
     noMatches(label),
     card(named, false, failure),
+    stockRow(named, false, failure),
     searchItem(named, false),
     sheetHeader(named, false),
     sheetContent(info.code, failure)
@@ -176,4 +212,56 @@ test('分頁可前往頭尾，首尾按鈕不產生無效頁碼', () => {
   assert.match(last, /data-page="201" disabled/)
   assert.doesNotMatch(first + last, /data-page="(?:0|202)"/)
   assert.equal(last.match(/aria-current="page"/g).length, 1)
+})
+
+test('中長期週、月取樣按交易日曆跨年，採月末、週末或本期最新一筆，日均線與評分保持不變', () => {
+  const days = ['2025-12-29', '2025-12-31', '2026-01-02', '2026-01-05', '2026-01-08', '2026-02-03']
+  const dates = days.map((date) => ({ date }))
+  assert.deepEqual(periodEnds(dates, 'week'), [2, 4, 5])
+  assert.deepEqual(periodEnds(dates, 'month'), [1, 4, 5])
+  const a = analyze(
+    info.code,
+    Array.from({ length: 720 }, (_, i) => ({
+      date: new Date(Date.UTC(2024, 0, i + 1)).toISOString().slice(0, 10),
+      close: 100 + i / 100,
+      volume: 100
+    })),
+    info,
+    'longTerm'
+  )
+  for (const interval of ['week', 'month', 'day']) {
+    const html = sheetContent(info.code, { ...current, analysis: a }, a.date, { chartInterval: interval })
+    assert.ok(html.includes('近 720 個交易日'))
+    assert.ok(html.includes('多空溫度 ' + a.score))
+    assert.ok(html.includes('年線 MA240'))
+    assert.ok(html.includes('value="' + interval + '" selected'))
+    assert.doesNotMatch(html, /NaN|Infinity|undefined|進出場觀察/)
+  }
+  assert.doesNotMatch(chart(current.analysis), /chart-interval/)
+})
+
+test('中長期詳情在行情待公布時獨立顯示財報期間與來源，保留缺漏說明且不發交易訊號', () => {
+  const research = {
+    source: 'FinMind',
+    items: [{ label: 'EPS', date: '2026-09-30', value: '9 元／股', note: '每股盈餘' }],
+    warning: '<b>部分資料尚未發布</b>',
+    links: [
+      { label: '基金資料', url: 'https://www.twse.com.tw/' },
+      { label: '異常資料', url: 'about:blank' }
+    ]
+  }
+  const a = analyze(info.code, rows, info, 'longTerm')
+  const html = sheetContent(a.code, { analysis: a, status: 'pending' }, '2026-12-22', { research })
+  assert.match(html, /尚未取得 2026-12-22/)
+  assert.match(html, /公司獲利與估值/)
+  assert.match(html, /2026-09-30/)
+  assert.match(html, /&lt;b&gt;部分資料尚未發布/)
+  assert.match(html, /https:\/\/www.twse.com.tw/)
+  assert.doesNotMatch(html, /異常資料|多空溫度|進出場觀察/)
+  const etf = sheetContent('0050', { status: 'loading' }, '2026-12-22', {
+    research: { loading: true },
+    isETF: true
+  })
+  assert.match(etf, /ETF 配息與基金資料/)
+  assert.doesNotMatch(etf, /公司獲利與估值/)
 })

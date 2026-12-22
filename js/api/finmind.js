@@ -10,7 +10,8 @@ async function query(dataset, code, start, end, signal) {
 
 export async function prices(code, until, signal) {
   const start = new Date(until + 'T00:00:00Z')
-  start.setUTCDate(start.getUTCDate() - 210)
+  // 一次取足三個週期共用的日線，預留週末與休市日。
+  start.setUTCDate(start.getUTCDate() - 1200)
   const data = await query('TaiwanStockPrice', code, start.toISOString().slice(0, 10), until, signal)
   const rows = data
     .map((item) => ({

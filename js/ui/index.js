@@ -1,6 +1,9 @@
 import { escape } from './format.js'
+import { modeNote, modeTabs } from './modes.js'
+import { strategies } from '../analysis/strategies.js'
 import { alertItem, alertNote, market, summarize } from './overview.js'
-import { card, noMatches, searchItem, sheetContent, sheetHeader } from './stock.js'
+import { card, noMatches, searchItem, sheetContent, sheetHeader, stockRow } from './stock.js'
+import { performanceSection } from './performance.js'
 
 const previous = new WeakMap()
 const byId = (id) => document.getElementById(id)
@@ -12,8 +15,9 @@ function preserveFocus(container, update) {
   update()
   if (!restore || document.activeElement === active) return
   const buttons = [...container.querySelectorAll('button:not(:disabled)')]
-  const key = ['open', 'star', 'retry', 'page', 'tab'].find((k) => active.dataset[k])
+  const key = ['open', 'star', 'retry', 'page', 'tab', 'mode'].find((k) => active.dataset[k])
   const replacement =
+    (active.id && byId(active.id)) ||
     buttons.find((b) => key && b.dataset[key] === active.dataset[key]) ||
     buttons.find((b) => b.getAttribute('aria-current') === 'page' && key === 'page') ||
     (container.classList.contains('sheet-content') ? byId('close-sheet') : buttons[0]) ||
@@ -94,12 +98,22 @@ function renderSearch(state, view, favorites) {
 function renderGrid(state, view, favorites) {
   const { total, page, totalPages, expectedDate } = view
   const paged = totalPages > 1
-  byId('section-note').textContent = paged
-    ? `共 ${total} 檔 · 第 ${page}／${totalPages} 頁。切頁會查詢當頁行情，多空溫度與漲跌幅只比較當頁標的。`
-    : `${state.tab}共 ${total} 檔。點星星加入或移除最愛，點開分析查看指標與資料來源。`
+  const count = `<span class="stock-count">共 ${total} 檔</span>`
+  const note = paged
+    ? `${count} <span class="page-count">· 第 ${page}／${totalPages} 頁。</span>`
+    : `${escape(state.tab)}${count}。<span class="stock-hint">點星星加入或移除最愛，點開分析查看指標與資料來源。</span>`
+  updateContent(
+    byId('section-note'),
+    `<b>${strategies[state.mode].name}</b> · ${note} <a href="#temperature">多空溫度是什麼？</a>`
+  )
+  const list = state.stockView === 'list' && view.codes.length > 0
+  for (const button of byId('view-switch').querySelectorAll('[data-view]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.view === state.stockView))
+  }
+  const renderStock = list ? stockRow : card
   const entries = view.codes.map((code) => [
     code,
-    card(view.info(code), favorites.has(code), state.records[code], expectedDate)
+    renderStock(view.info(code), favorites.has(code), state.records[code], expectedDate)
   ])
   if (!entries.length) {
     const message =
@@ -108,8 +122,11 @@ function renderGrid(state, view, favorites) {
         : '這個分類目前沒有標的。'
     entries.push(['empty', `<div class="card span-full"><p class="empty-note">${message}</p></div>`])
   }
-  if (paged) entries.push(['pages', pagination(view)])
-  updateList(byId('grid'), entries)
+  byId('stock-cards').hidden = list
+  byId('stock-list').hidden = !list
+  updateList(byId('stock-cards'), list ? [] : entries)
+  updateList(byId('stock-rows'), list ? entries : [])
+  updateContent(byId('stock-pages'), paged ? pagination(view) : '')
 }
 
 function renderSheet(state, view, favorites) {
@@ -137,15 +154,29 @@ function renderSheet(state, view, favorites) {
       star.querySelector('.star-label').textContent = favorite ? '已在最愛' : '加入最愛'
     }
   }
+  updateContent(sheet.querySelector('.mode-tabs'), modeTabs(state.mode, 'detail', view.trends))
+  const content = sheet.querySelector('.sheet-content')
+  content.setAttribute('aria-labelledby', 'detail-' + state.mode)
   updateContent(
-    sheet.querySelector('.sheet-content'),
-    sheetContent(code, state.records[code], view.expectedDate)
+    content,
+    sheetContent(code, state.records[code], view.expectedDate, {
+      research: view.research,
+      isETF: info.type === 'ETF',
+      chartInterval: state.chartInterval
+    })
   )
+  updateContent(sheet.querySelector('.sheet-history'), performanceSection(view.backtest, code, state.mode))
 }
 
 export function render(state, view) {
   const favorites = new Set(state.favorites)
   const summary = summarize(state)
+  updateContent(byId('mode-tabs'), modeTabs(state.mode))
+  updateContent(byId('mode-note'), modeNote(state.mode))
+  byId('market').setAttribute('aria-labelledby', 'market-' + state.mode)
+  const entry = state.mode === 'longTerm' ? '長期趨勢符合觀察條件' : '留意進場'
+  byId('alert-hint').textContent =
+    `${strategies[state.mode].name} · 只統計最愛中符合交易日且資料完整的標的。紅色代表${entry}，黃色代表過熱，綠色代表趨勢偏弱。點通知查看判斷依據。`
   updateContent(byId('market'), market(state, summary, view.expectedDate))
   updateList(byId('alert-list'), [
     ['note', `<p class="empty-note span-full">${alertNote(summary, favorites.size)}</p>`],

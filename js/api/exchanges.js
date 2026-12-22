@@ -93,12 +93,13 @@ export async function exchangeHistory({ code, market }, until, primary, signal) 
   const cursor = new Date(until.slice(0, 7) + '-01T00:00:00Z')
   const last = primary.at(-1)?.date
   let rows = []
-  for (let i = 0; i < 8; i++) {
+  // 主來源完全缺席時，月表只補到足以算年線，避免逐月下載三年資料。
+  for (let i = 0; i < 15; i++) {
     const month = cursor.toISOString().slice(0, 7).replace('-', '')
     const chunk = await monthRows(code, market, month, signal)
     // 同一天應只採用主來源，避免備援的重疊日期干擾下一日比價。
     rows = normalizeRows([...chunk.filter((row) => !last || row.date > last), ...rows], { until })
-    if (rows.length === HISTORY_LENGTH) break
+    if (rows.length === HISTORY_LENGTH || (!last && rows.length >= 240)) break
     // 備援只補尚未發布的交易日期，不重複下載整段歷史資料。
     if (last && month <= last.slice(0, 7).replace('-', '')) {
       if (!rows.length || rows.at(-1).date <= last) return []

@@ -1,0 +1,57 @@
+// 各週期共用可比收盤與前 20 日均量。持有期間是觀察尺度，不是交易期限。
+export const strategies = {
+  shortTerm: {
+    name: '短線交易',
+    holding: '1～10 個交易日',
+    ma: [5, 10, 20],
+    rsiPeriod: 6,
+    chartDays: 60,
+    minDays: 21,
+    returnDays: 5,
+    rangeDays: 20,
+    referenceDays: 10,
+    hot: 80,
+    extended: 6,
+    nearMA: 1.5,
+    minRSI: 45,
+    maxRSI: 70,
+    volume: 1.5,
+    risk: '短線只觀察跨日收盤訊號，不提供當沖或盤中判斷。請留意隔夜跳空、交易成本與流動性。'
+  },
+  swing: {
+    name: '波段操作',
+    holding: '2 週～3 個月',
+    ma: [20, 60, 120],
+    rsiPeriod: 14,
+    chartDays: 180,
+    minDays: 60,
+    returnDays: 20,
+    rangeDays: 60,
+    referenceDays: 20,
+    hot: 72,
+    cold: 32,
+    extended: 9,
+    nearMA: 2,
+    minRSI: 40,
+    maxRSI: 66,
+    volume: 1.3,
+    risk: '波段趨勢會隨新收盤價改變，突破後仍可能回落。請先評估可承受的波動。'
+  },
+  longTerm: {
+    name: '中長期投資',
+    holding: '半年以上',
+    ma: [60, 120, 240],
+    rsiPeriod: 21,
+    chartDays: 720,
+    minDays: 240,
+    returnDays: 120,
+    rangeDays: 240,
+    referenceDays: 60,
+    hot: 75,
+    extended: 15,
+    nearMA: 5,
+    minRSI: 40,
+    maxRSI: 65,
+    risk: '長期趨勢僅反映歷史價格。評分未納入基本面、估值或個人財務需求，無法預測長期報酬。'
+  }
+}

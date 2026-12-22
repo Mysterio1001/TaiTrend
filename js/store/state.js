@@ -1,3 +1,6 @@
+import { analyze } from '../analysis/index.js'
+import { strategies } from '../analysis/strategies.js'
+
 export const symbolPattern = /^\d{4}[A-Z0-9]{0,2}$/
 export const pageSize = 12
 
@@ -28,15 +31,18 @@ export function createCatalog({ stocks, date }, categories) {
   return { entries, codes, info, categories, tabs, date }
 }
 
-export function createState(favorites, session) {
+export function createState(favorites, session, mode = 'swing', stockView = 'card') {
   return {
     favorites,
     session,
+    mode,
+    stockView,
     tab: '我的最愛',
     page: 1,
     sort: 'score',
     query: '',
     activeCode: '',
+    chartInterval: 'day',
     records: Object.create(null)
   }
 }
@@ -66,6 +72,22 @@ export function search(query, catalog, extra = []) {
     .map((result) => result.code)
 }
 
+// 只在打開個股詳情時比較三種週期。相同的日線不因其他股票更新而重算。
+const comparisons = new WeakMap()
+function trendsOf(record) {
+  if (record?.status !== 'current' || !record.analysis) return
+  const a = record.analysis
+  if (!comparisons.has(a.rows)) {
+    const trends = {}
+    for (const mode of Object.keys(strategies)) {
+      const result = a.mode === mode ? a : analyze(a.code, a.rows, a.info, mode)
+      trends[mode] = result.ready ? result.trend : result.signal
+    }
+    comparisons.set(a.rows, trends)
+  }
+  return comparisons.get(a.rows)
+}
+
 export function viewOf(state, catalog) {
   const { tab, sort, favorites, query, records } = state
   const { categories, info, tabs } = catalog
@@ -82,6 +104,7 @@ export function viewOf(state, catalog) {
   const results = search(query, catalog, favorites)
   return {
     codes,
+    trends: trendsOf(records[state.activeCode]),
     tabs,
     info,
     page,

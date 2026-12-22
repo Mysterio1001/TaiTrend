@@ -19,6 +19,7 @@ const taipeiTime = new Intl.DateTimeFormat('zh-TW', {
 
 export const number = (value) => (Number.isFinite(value) ? decimal.format(value) : '—')
 export const percent = (value) => (Number.isFinite(value) ? `${value > 0 ? '+' : ''}${number(value)}%` : '—')
+export const directionOf = (value) => (value > 0 ? 'up' : value < 0 ? 'down' : 'flat')
 
 export function nameCode({ name, code }) {
   const label = name && name !== code ? escape(name) + ' ' : ''
@@ -27,7 +28,7 @@ export function nameCode({ name, code }) {
 
 export function changeText({ change, changePct }, market = false) {
   if (!Number.isFinite(change)) return '<span>無可比漲跌</span>'
-  const direction = change > 0 ? 'up' : change < 0 ? 'down' : 'flat'
+  const direction = directionOf(change)
   const arrow = change > 0 ? '▲' : change < 0 ? '▼' : '平盤'
   const css = market ? direction + '-t' : 'chg ' + direction
   const ratio = Number.isFinite(changePct) ? `（${percent(changePct)}）` : ''
@@ -44,10 +45,11 @@ const labels = {
 }
 
 export const canSignal = (record) => record?.status === 'current' && record.analysis?.ready === true
+export const statusLabel = (record) => labels[record?.status] || '待查詢'
 
 export function metadata(record) {
   const { status, source, fetchedAt, analysis } = record ?? {}
-  const parts = [record?.fromCache && status === 'current' ? '使用快取' : labels[status] || '待查詢']
+  const parts = [record?.fromCache && status === 'current' ? '使用快取' : statusLabel(record)]
   if (analysis?.date) parts.push(`交易日 ${analysis.date}`)
   if (source) parts.push(source)
   if (Number.isFinite(fetchedAt) && Number.isFinite(new Date(fetchedAt).getTime())) {

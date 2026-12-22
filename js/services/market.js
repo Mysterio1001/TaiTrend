@@ -1,5 +1,6 @@
 import { fetchHistory, normalizeRows } from '../api/index.js'
 import { analyze } from '../analysis/index.js'
+import { strategies } from '../analysis/strategies.js'
 
 const MINUTE = 60_000
 const TTL = 4 * 60 * MINUTE
@@ -33,13 +34,27 @@ export function createMarket({
   const queue = []
   let running = 0
 
+  function setMode(mode) {
+    if (typeof mode !== 'string' || !Object.hasOwn(strategies, mode) || state.mode === mode) return false
+    synchronize()
+    state.mode = mode
+    for (const [code, record] of Object.entries(state.records)) {
+      if (!record.analysis) continue
+      record.analysis = analyze(code, record.analysis.rows, info(code), mode)
+      // 排隊時保留的舊資料，在取消或失敗時也必須使用目前的週期。
+      const previous = jobs.get(code)?.previous
+      if (previous) previous.analysis = record.analysis
+    }
+    return true
+  }
+
   function loadCache(code) {
     if (state.records[code]) return
     const saved = cache.quote(code, now())
     const session = state.session
     if (!saved || saved.rows.at(-1).date > session.expectedDate) return
     const { source, fetchedAt, rows, warning } = saved
-    const analysis = analyze(code, rows, info(code))
+    const analysis = analyze(code, rows, info(code), state.mode)
     const status = freshness(analysis.date, session)
     state.records[code] = {
       analysis,
@@ -104,11 +119,18 @@ export function createMarket({
       if (!rows.length) throw new Error('未取得有效日線')
       const old = previous.analysis
       if (old && rows.at(-1).date < old.date) throw new Error('來源行情早於既有資料，已保留較新的行情')
-      if (old && rows.length < Math.min(60, old.rows.length)) {
+      // 跨日備援有完整波段資料時仍應顯示新收盤，中長期會自行檢查年線是否足夠。
+      const required = old?.date === rows.at(-1).date ? strategies.longTerm.minDays : strategies.swing.minDays
+      if (old && rows.length < Math.min(required, old.rows.length)) {
         throw new Error('來源回傳的歷史資料不完整，已保留原行情')
       }
-      const analysis = analyze(code, rows, info(code))
-      if (old?.ready && old.date === analysis.date && !analysis.ready && result.warning) {
+      const analysis = analyze(code, rows, info(code), state.mode)
+      if (
+        old?.date === analysis.date &&
+        result.warning &&
+        ((old.ready && !analysis.ready) ||
+          analysis.comparableCount < Math.min(old.comparableCount, strategies.longTerm.minDays))
+      ) {
         throw new Error(result.warning + '。已保留上次驗證的資料')
       }
       const status = freshness(analysis.date, state.session)
@@ -194,7 +216,7 @@ export function createMarket({
     return job.promise
   }
 
-  return { setSession, request, loadCache, keepQueued }
+  return { setSession, setMode, request, loadCache, keepQueued }
 }
 
 export function updateSummary(records, session) {

@@ -1,0 +1,822 @@
+{
+  "version": "a5ca36cb2c847309ff8235994c925906cb9b7fd08a58959966c98a5ccc67f6a1",
+  "capital": 1000000,
+  "instruments": {
+    "1301": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -67.69908,
+          "cagr": -10.692305,
+          "maxDrawdown": -68.136996,
+          "exposure": 14.385572,
+          "tradeCount": 148,
+          "openCount": 0,
+          "skippedCount": 3,
+          "winRate": 27.027027,
+          "totalCosts": 612590.8
+        },
+        "hold": {
+          "totalReturn": 8.91884,
+          "cagr": 0.858561,
+          "maxDrawdown": -49.132302,
+          "exposure": 75.001025
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -75.849723,
+          "cagr": -13.253649,
+          "maxDrawdown": -78.083021,
+          "exposure": 35.248644,
+          "tradeCount": 189,
+          "openCount": 0,
+          "skippedCount": 3,
+          "winRate": 25.396825,
+          "totalCosts": 884547.225
+        },
+        "hold": {
+          "totalReturn": 8.91884,
+          "cagr": 0.858561,
+          "maxDrawdown": -49.132302,
+          "exposure": 75.001025
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 25.68775,
+          "cagr": 2.314195,
+          "maxDrawdown": -29.05149,
+          "exposure": 38.414706,
+          "tradeCount": 9,
+          "openCount": 1,
+          "skippedCount": 0,
+          "winRate": 44.444444,
+          "totalCosts": 81722.5
+        },
+        "hold": {
+          "totalReturn": 8.91884,
+          "cagr": 0.858561,
+          "maxDrawdown": -49.132302,
+          "exposure": 75.001025
+        }
+      }
+    },
+    "2317": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -65.15639,
+          "cagr": -10.012561,
+          "maxDrawdown": -68.335623,
+          "exposure": 13.390854,
+          "tradeCount": 131,
+          "openCount": 0,
+          "skippedCount": 6,
+          "winRate": 23.664122,
+          "totalCosts": 544363.9
+        },
+        "hold": {
+          "totalReturn": 200.243983,
+          "cagr": 11.629545,
+          "maxDrawdown": -47.527842,
+          "exposure": 80.708898
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 1,
+        "stats": {
+          "totalReturn": -43.223693,
+          "cagr": -5.506838,
+          "maxDrawdown": -63.210543,
+          "exposure": 28.14602,
+          "tradeCount": 167,
+          "openCount": 1,
+          "skippedCount": 7,
+          "winRate": 28.742515,
+          "totalCosts": 827196.93
+        },
+        "hold": {
+          "totalReturn": 200.243983,
+          "cagr": 11.629545,
+          "maxDrawdown": -47.527842,
+          "exposure": 80.708898
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 21.267715,
+          "cagr": 1.948322,
+          "maxDrawdown": -40.767033,
+          "exposure": 25.849137,
+          "tradeCount": 7,
+          "openCount": 0,
+          "skippedCount": 1,
+          "winRate": 42.857143,
+          "totalCosts": 65522.85
+        },
+        "hold": {
+          "totalReturn": 200.243983,
+          "cagr": 11.629545,
+          "maxDrawdown": -47.527842,
+          "exposure": 80.708898
+        }
+      }
+    },
+    "2330": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -27.6369,
+          "cagr": -3.185059,
+          "maxDrawdown": -31.237314,
+          "exposure": 9.8061,
+          "tradeCount": 110,
+          "openCount": 0,
+          "skippedCount": 52,
+          "winRate": 40,
+          "totalCosts": 527369
+        },
+        "hold": {
+          "totalReturn": 1064.862096,
+          "cagr": 27.849282,
+          "maxDrawdown": -41.014616,
+          "exposure": 91.343538
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -36.2126,
+          "cagr": -4.399422,
+          "maxDrawdown": -47.314537,
+          "exposure": 22.623507,
+          "tradeCount": 148,
+          "openCount": 0,
+          "skippedCount": 79,
+          "winRate": 32.432432,
+          "totalCosts": 720126
+        },
+        "hold": {
+          "totalReturn": 1064.862096,
+          "cagr": 27.849282,
+          "maxDrawdown": -41.014616,
+          "exposure": 91.343538
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 223.22298,
+          "cagr": 12.456373,
+          "maxDrawdown": -25.263062,
+          "exposure": 53.660586,
+          "tradeCount": 10,
+          "openCount": 1,
+          "skippedCount": 1,
+          "winRate": 60,
+          "totalCosts": 123017.75
+        },
+        "hold": {
+          "totalReturn": 1064.862096,
+          "cagr": 27.849282,
+          "maxDrawdown": -41.014616,
+          "exposure": 91.343538
+        }
+      }
+    },
+    "2454": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -19.273325,
+          "cagr": -2.119647,
+          "maxDrawdown": -27.848025,
+          "exposure": 6.224814,
+          "tradeCount": 76,
+          "openCount": 0,
+          "skippedCount": 67,
+          "winRate": 43.421053,
+          "totalCosts": 340233.25
+        },
+        "hold": {
+          "totalReturn": 611.817021,
+          "cagr": 21.700809,
+          "maxDrawdown": -44.790151,
+          "exposure": 87.66563
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -32.364075,
+          "cagr": -3.837342,
+          "maxDrawdown": -41.662875,
+          "exposure": 13.032451,
+          "tradeCount": 105,
+          "openCount": 0,
+          "skippedCount": 137,
+          "winRate": 25.714286,
+          "totalCosts": 437140.75
+        },
+        "hold": {
+          "totalReturn": 611.817021,
+          "cagr": 21.700809,
+          "maxDrawdown": -44.790151,
+          "exposure": 87.66563
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 54.302706,
+          "cagr": 4.435913,
+          "maxDrawdown": -34.963326,
+          "exposure": 31.162399,
+          "tradeCount": 11,
+          "openCount": 0,
+          "skippedCount": 0,
+          "winRate": 36.363636,
+          "totalCosts": 74478.25
+        },
+        "hold": {
+          "totalReturn": 611.817021,
+          "cagr": 21.700809,
+          "maxDrawdown": -44.790151,
+          "exposure": 87.66563
+        }
+      }
+    },
+    "2603": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -28.574455,
+          "cagr": -3.311317,
+          "maxDrawdown": -44.629856,
+          "exposure": 10.330971,
+          "tradeCount": 95,
+          "openCount": 0,
+          "skippedCount": 6,
+          "winRate": 36.842105,
+          "totalCosts": 458244.55
+        },
+        "hold": {
+          "totalReturn": 1095.106443,
+          "cagr": 28.177631,
+          "maxDrawdown": -63.969922,
+          "exposure": 84.447442
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -41.793085,
+          "cagr": -5.271242,
+          "maxDrawdown": -53.130826,
+          "exposure": 22.577378,
+          "tradeCount": 137,
+          "openCount": 0,
+          "skippedCount": 20,
+          "winRate": 31.386861,
+          "totalCosts": 641530.85
+        },
+        "hold": {
+          "totalReturn": 1095.106443,
+          "cagr": 28.177631,
+          "maxDrawdown": -63.969922,
+          "exposure": 84.447442
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 347.700238,
+          "cagr": 16.182839,
+          "maxDrawdown": -63.116118,
+          "exposure": 34.419469,
+          "tradeCount": 7,
+          "openCount": 0,
+          "skippedCount": 0,
+          "winRate": 57.142857,
+          "totalCosts": 152445.25
+        },
+        "hold": {
+          "totalReturn": 1095.106443,
+          "cagr": 28.177631,
+          "maxDrawdown": -63.969922,
+          "exposure": 84.447442
+        }
+      }
+    },
+    "2609": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -4.752293,
+          "cagr": -0.486031,
+          "maxDrawdown": -44.106505,
+          "exposure": 6.06899,
+          "tradeCount": 66,
+          "openCount": 0,
+          "skippedCount": 15,
+          "winRate": 33.333333,
+          "totalCosts": 377682.93
+        },
+        "hold": {
+          "totalReturn": 489.993472,
+          "cagr": 19.436188,
+          "maxDrawdown": -76.501708,
+          "exposure": 86.991736
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -56.542437,
+          "cagr": -8.00113,
+          "maxDrawdown": -61.402217,
+          "exposure": 16.246877,
+          "tradeCount": 123,
+          "openCount": 0,
+          "skippedCount": 22,
+          "winRate": 27.642276,
+          "totalCosts": 520394.365
+        },
+        "hold": {
+          "totalReturn": 489.993472,
+          "cagr": 19.436188,
+          "maxDrawdown": -76.501708,
+          "exposure": 86.991736
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -42.918875,
+          "cagr": -5.456196,
+          "maxDrawdown": -44.336396,
+          "exposure": 12.49458,
+          "tradeCount": 7,
+          "openCount": 0,
+          "skippedCount": 0,
+          "winRate": 14.285714,
+          "totalCosts": 31488.75
+        },
+        "hold": {
+          "totalReturn": 489.993472,
+          "cagr": 19.436188,
+          "maxDrawdown": -76.501708,
+          "exposure": 86.991736
+        }
+      }
+    },
+    "2881": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 3,
+        "stats": {
+          "totalReturn": -37.075301,
+          "cagr": -4.529599,
+          "maxDrawdown": -42.740966,
+          "exposure": 15.723868,
+          "tradeCount": 153,
+          "openCount": 0,
+          "skippedCount": 5,
+          "winRate": 31.372549,
+          "totalCosts": 724780.51375
+        },
+        "hold": {
+          "totalReturn": 240.183723,
+          "cagr": 13.033371,
+          "maxDrawdown": -28.873065,
+          "exposure": 83.881992
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 3,
+        "stats": {
+          "totalReturn": -67.477053,
+          "cagr": -10.631066,
+          "maxDrawdown": -69.31321,
+          "exposure": 33.654042,
+          "tradeCount": 210,
+          "openCount": 1,
+          "skippedCount": 4,
+          "winRate": 26.666667,
+          "totalCosts": 827538.03375
+        },
+        "hold": {
+          "totalReturn": 240.183723,
+          "cagr": 13.033371,
+          "maxDrawdown": -28.873065,
+          "exposure": 83.881992
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 2,
+        "stats": {
+          "totalReturn": 193.4901,
+          "cagr": 11.375691,
+          "maxDrawdown": -19.561356,
+          "exposure": 48.642543,
+          "tradeCount": 9,
+          "openCount": 1,
+          "skippedCount": 1,
+          "winRate": 55.555556,
+          "totalCosts": 89688.995
+        },
+        "hold": {
+          "totalReturn": 240.183723,
+          "cagr": 13.033371,
+          "maxDrawdown": -28.873065,
+          "exposure": 83.881992
+        }
+      }
+    },
+    "2891": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -38.57836,
+          "cagr": -4.760287,
+          "maxDrawdown": -43.251315,
+          "exposure": 17.424439,
+          "tradeCount": 149,
+          "openCount": 1,
+          "skippedCount": 7,
+          "winRate": 34.228188,
+          "totalCosts": 771203.6
+        },
+        "hold": {
+          "totalReturn": 311.671298,
+          "cagr": 15.211515,
+          "maxDrawdown": -26.748564,
+          "exposure": 84.365889
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -37.505715,
+          "cagr": -4.595147,
+          "maxDrawdown": -43.984372,
+          "exposure": 37.497248,
+          "tradeCount": 199,
+          "openCount": 0,
+          "skippedCount": 15,
+          "winRate": 33.165829,
+          "totalCosts": 1023862.9
+        },
+        "hold": {
+          "totalReturn": 311.671298,
+          "cagr": 15.211515,
+          "maxDrawdown": -26.748564,
+          "exposure": 84.365889
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 1,
+        "stats": {
+          "totalReturn": 192.91017,
+          "cagr": 11.353649,
+          "maxDrawdown": -23.134842,
+          "exposure": 62.276478,
+          "tradeCount": 9,
+          "openCount": 1,
+          "skippedCount": 2,
+          "winRate": 44.444444,
+          "totalCosts": 94434.421
+        },
+        "hold": {
+          "totalReturn": 311.671298,
+          "cagr": 15.211515,
+          "maxDrawdown": -26.748564,
+          "exposure": 84.365889
+        }
+      }
+    },
+    "0050": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -14.861549,
+          "cagr": -1.597092,
+          "maxDrawdown": -26.499084,
+          "exposure": 19.026729,
+          "tradeCount": 156,
+          "openCount": 0,
+          "skippedCount": 5,
+          "winRate": 40.384615,
+          "totalCosts": 645095.49
+        },
+        "hold": {
+          "totalReturn": 378.5208,
+          "cagr": 16.959433,
+          "maxDrawdown": -29.409099,
+          "exposure": 87.658784
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -16.799991,
+          "cagr": -1.823616,
+          "maxDrawdown": -30.704304,
+          "exposure": 33.428723,
+          "tradeCount": 173,
+          "openCount": 1,
+          "skippedCount": 4,
+          "winRate": 36.99422,
+          "totalCosts": 724709.905
+        },
+        "hold": {
+          "totalReturn": 378.5208,
+          "cagr": 16.959433,
+          "maxDrawdown": -29.409099,
+          "exposure": 87.658784
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 111.513755,
+          "cagr": 7.784293,
+          "maxDrawdown": -20.464752,
+          "exposure": 55.979885,
+          "tradeCount": 11,
+          "openCount": 1,
+          "skippedCount": 1,
+          "winRate": 45.454545,
+          "totalCosts": 71462.45
+        },
+        "hold": {
+          "totalReturn": 378.5208,
+          "cagr": 16.959433,
+          "maxDrawdown": -29.409099,
+          "exposure": 87.658784
+        }
+      }
+    },
+    "006208": {
+      "shortTerm": {
+        "start": "2017-02-24",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -4.797822,
+          "cagr": -0.55392,
+          "maxDrawdown": -13.926282,
+          "exposure": 14.917329,
+          "tradeCount": 102,
+          "openCount": 0,
+          "skippedCount": 6,
+          "winRate": 44.117647,
+          "totalCosts": 445112.22
+        },
+        "hold": {
+          "totalReturn": 295.003004,
+          "cagr": 16.788447,
+          "maxDrawdown": -29.749345,
+          "exposure": 88.540596
+        }
+      },
+      "swing": {
+        "start": "2018-07-09",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -12.033226,
+          "cagr": -1.698837,
+          "maxDrawdown": -33.162435,
+          "exposure": 31.879474,
+          "tradeCount": 124,
+          "openCount": 1,
+          "skippedCount": 2,
+          "winRate": 44.354839,
+          "totalCosts": 552596.265
+        },
+        "hold": {
+          "totalReturn": 241.32532,
+          "cagr": 17.829353,
+          "maxDrawdown": -30.08543,
+          "exposure": 88.308415
+        }
+      },
+      "longTerm": {
+        "start": "2019-04-03",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 98.2154,
+          "cagr": 10.669326,
+          "maxDrawdown": -20.419742,
+          "exposure": 57.030511,
+          "tradeCount": 6,
+          "openCount": 1,
+          "skippedCount": 0,
+          "winRate": 50,
+          "totalCosts": 43005.995
+        },
+        "hold": {
+          "totalReturn": 251.761184,
+          "cagr": 20.48648,
+          "maxDrawdown": -31.115193,
+          "exposure": 91.348952
+        }
+      }
+    },
+    "0056": {
+      "shortTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -31.956756,
+          "cagr": -3.779548,
+          "maxDrawdown": -37.221328,
+          "exposure": 16.971824,
+          "tradeCount": 148,
+          "openCount": 0,
+          "skippedCount": 3,
+          "winRate": 33.783784,
+          "totalCosts": 548617.565
+        },
+        "hold": {
+          "totalReturn": 165.55778,
+          "cagr": 10.266625,
+          "maxDrawdown": -20.97865,
+          "exposure": 81.408175
+        }
+      },
+      "swing": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -11.529532,
+          "cagr": -1.218345,
+          "maxDrawdown": -23.804925,
+          "exposure": 33.516104,
+          "tradeCount": 155,
+          "openCount": 1,
+          "skippedCount": 9,
+          "winRate": 39.354839,
+          "totalCosts": 691453.325
+        },
+        "hold": {
+          "totalReturn": 165.55778,
+          "cagr": 10.266625,
+          "maxDrawdown": -20.97865,
+          "exposure": 81.408175
+        }
+      },
+      "longTerm": {
+        "start": "2016-01-04",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 64.045689,
+          "cagr": 5.07775,
+          "maxDrawdown": -19.191748,
+          "exposure": 55.71858,
+          "tradeCount": 13,
+          "openCount": 1,
+          "skippedCount": 2,
+          "winRate": 30.769231,
+          "totalCosts": 76181.115
+        },
+        "hold": {
+          "totalReturn": 165.55778,
+          "cagr": 10.266625,
+          "maxDrawdown": -20.97865,
+          "exposure": 81.408175
+        }
+      }
+    },
+    "00878": {
+      "shortTerm": {
+        "start": "2020-08-17",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -28.935179,
+          "cagr": -6.157761,
+          "maxDrawdown": -29.660987,
+          "exposure": 16.207894,
+          "tradeCount": 81,
+          "openCount": 0,
+          "skippedCount": 3,
+          "winRate": 32.098765,
+          "totalCosts": 328391.79
+        },
+        "hold": {
+          "totalReturn": 88.468575,
+          "cagr": 12.515382,
+          "maxDrawdown": -17.865047,
+          "exposure": 87.922755
+        }
+      },
+      "swing": {
+        "start": "2020-10-14",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": -16.155758,
+          "cagr": -3.322001,
+          "maxDrawdown": -23.841589,
+          "exposure": 33.754494,
+          "tradeCount": 94,
+          "openCount": 1,
+          "skippedCount": 9,
+          "winRate": 34.042553,
+          "totalCosts": 408637.58
+        },
+        "hold": {
+          "totalReturn": 97.048424,
+          "cagr": 13.888006,
+          "maxDrawdown": -17.875809,
+          "exposure": 87.63476
+        }
+      },
+      "longTerm": {
+        "start": "2021-07-12",
+        "end": "2025-12-31",
+        "audit": 0,
+        "stats": {
+          "totalReturn": 38.843032,
+          "cagr": 7.611312,
+          "maxDrawdown": -13.048978,
+          "exposure": 60.107697,
+          "tradeCount": 5,
+          "openCount": 1,
+          "skippedCount": 2,
+          "winRate": 60,
+          "totalCosts": 32919.685
+        },
+        "hold": {
+          "totalReturn": 52.758275,
+          "cagr": 9.933476,
+          "maxDrawdown": -17.972185,
+          "exposure": 86.383516
+        }
+      }
+    }
+  }
+}

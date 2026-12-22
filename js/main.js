@@ -1,6 +1,7 @@
 import { activeSymbols, createCatalog, createState, symbolPattern, viewOf } from './store/state.js'
 import { createCache } from './services/cache.js'
 import { createMarket, updateSummary } from './services/market.js'
+import { createResearch } from './services/research.js'
 import { loadCalendar, marketSession } from './services/tradingCalendar.js'
 import { render } from './ui/index.js'
 
@@ -12,10 +13,11 @@ async function localData(file) {
   return response.json()
 }
 
-function toast(title, message, warn = false) {
+function toast(title, message, warn = false, signal = false) {
   const container = byId('toasts')
   const el = document.createElement('div')
   el.className = warn ? 'toast warn' : 'toast'
+  if (signal) el.classList.add('signal-toast')
   el.innerHTML = '<button type="button" aria-label="關閉通知">✕</button><b></b><span></span>'
   el.querySelector('b').textContent = title
   el.querySelector('span').textContent = message
@@ -65,24 +67,37 @@ async function start() {
     /* 私密瀏覽允許僅在本頁使用 */
   }
   const cache = createCache(storage)
-  const state = createState(cache.favorites(), marketSession(Date.now(), calendar))
+  const state = createState(
+    cache.favorites(),
+    marketSession(Date.now(), calendar),
+    cache.mode(),
+    cache.stockView()
+  )
   let dismissed = ''
   let frame = null
   let opener
+  let backtest
   const backdrop = byId('backdrop')
   const searchInput = byId('search-input')
   const view = () => viewOf(state, catalog)
+  function schedulePaint() {
+    if (frame === null) frame = requestAnimationFrame(paint)
+  }
+  const research = createResearch({ changed: schedulePaint })
   const market = createMarket({
     state,
     info: catalog.info,
     cache,
     getSession: () => marketSession(Date.now(), calendar),
     onRollover: () => refresh(),
-    changed() {
-      if (frame === null) frame = requestAnimationFrame(paint)
-    },
+    changed: schedulePaint,
     notify(a) {
-      toast(a.info.name + ' ' + a.code + ' · ' + a.date, a.signal + '。' + a.plain, a.signalKey !== 'entry')
+      toast(
+        a.info.name + ' ' + a.code + ' · ' + a.strategy.name + ' · ' + a.date,
+        a.signal + '。' + a.plain,
+        a.signalKey !== 'entry',
+        true
+      )
     }
   })
 
@@ -90,8 +105,21 @@ async function start() {
     if (frame !== null) cancelAnimationFrame(frame)
     frame = null
     const current = view()
+    current.backtest = backtest
+    current.research = research.update(
+      state.activeCode ? catalog.info(state.activeCode) : null,
+      state.mode,
+      current.expectedDate
+    )
     render(state, current)
     showStatus(state, activeSymbols(state, current), dismissed)
+  }
+
+  function switchMode(mode) {
+    if (!market.setMode(mode)) return
+    for (const el of byId('toasts').querySelectorAll('.signal-toast')) el.remove()
+    if (!cache.saveMode(mode)) toast('已切換投資模式', '瀏覽器無法儲存偏好，本次選擇只在此頁有效。', true)
+    paint()
   }
 
   function refresh({ force = false, retry = false } = {}) {
@@ -138,9 +166,21 @@ async function start() {
     }
     state.activeCode = code
     market.request(code, { priority: true })
+    // 回測摘要是獨立、可選的靜態資料。首次開啟詳情才讀檔，不阻塞行情或財報。
+    if (backtest === undefined) {
+      backtest = null
+      localData('backtest')
+        .then((data) => {
+          backtest = data
+          if (state.activeCode) schedulePaint()
+        })
+        .catch(() => {
+          // 未提供摘要的部署仍可使用全部行情功能。
+        })
+    }
     paint()
     document.body.classList.add('detail-open')
-    for (const el of document.querySelectorAll('header,main')) el.inert = true
+    for (const el of document.querySelectorAll('body > .hero, main')) el.inert = true
     backdrop.classList.add('open')
     byId('close-sheet').focus({ preventScroll: true })
   }
@@ -148,9 +188,10 @@ async function start() {
   function closeStock() {
     if (!state.activeCode) return
     state.activeCode = ''
+    state.chartInterval = 'day'
     backdrop.classList.remove('open')
     document.body.classList.remove('detail-open')
-    for (const el of document.querySelectorAll('header,main')) el.inert = false
+    for (const el of document.querySelectorAll('body > .hero, main')) el.inert = false
     paint()
     const target = opener.trigger.isConnected
       ? opener.trigger
@@ -196,11 +237,23 @@ async function start() {
 
   document.addEventListener('click', (event) => {
     if (event.target === backdrop) return closeStock()
+    if (event.target.closest('a[href="#temperature"]')) byId('temperature').open = true
     const btn = event.target.closest('button')
     if (!btn) return
     if (btn.id === 'close-sheet') return closeStock()
-    const { open, star, tab, page, retry } = btn.dataset
-    if (open) selectStock(open, btn)
+    const { open, star, tab, page, retry, mode } = btn.dataset
+    if (btn.dataset.view && btn.closest('#view-switch')) {
+      const layout = btn.dataset.view
+      if (state.stockView === layout || !['card', 'list'].includes(layout)) return
+      state.stockView = layout
+      if (!cache.saveStockView(layout))
+        toast('已切換檢視方式', '瀏覽器無法儲存偏好，本次選擇只在此頁有效。', true)
+      paint()
+    } else if (mode) switchMode(mode)
+    else if (btn.hasAttribute('data-research') && state.activeCode) {
+      research.update(catalog.info(state.activeCode), state.mode, state.session.expectedDate, true)
+      paint()
+    } else if (open) selectStock(open, btn)
     else if (star) toggleFavorite(star)
     else if (retry) {
       dismissed = ''
@@ -211,17 +264,36 @@ async function start() {
       state.page = Number(page) || 1
       refresh()
       if (page) {
-        byId('section-note').scrollIntoView({ block: 'start' })
+        byId('stock-heading').scrollIntoView({ block: 'start' })
         byId('grid').querySelector('[data-open]')?.focus({ preventScroll: true })
       }
     }
   })
 
   document.addEventListener('keydown', (event) => {
+    if (
+      event.target.matches('[data-mode],[data-tab]') &&
+      ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)
+    ) {
+      event.preventDefault()
+      const tabs = [...event.target.closest('[role="tablist"]').querySelectorAll('[role="tab"]')]
+      const delta = event.key === 'ArrowLeft' ? -1 : 1
+      const next =
+        event.key === 'Home'
+          ? tabs[0]
+          : event.key === 'End'
+            ? tabs.at(-1)
+            : tabs[(tabs.indexOf(event.target) + delta + tabs.length) % tabs.length]
+      next.focus({ preventScroll: next.hasAttribute('data-mode') })
+      next.click()
+      return
+    }
     if (state.activeCode) {
       if (event.key === 'Escape') closeStock()
       if (event.key === 'Tab') {
-        const buttons = [...byId('sheet').querySelectorAll('button:not(:disabled)')]
+        const buttons = [
+          ...byId('sheet').querySelectorAll('button:not(:disabled):not([tabindex="-1"]), a[href], select')
+        ]
         const first = buttons[0],
           last = buttons.at(-1)
         if (document.activeElement === (event.shiftKey ? first : last)) {
@@ -230,16 +302,14 @@ async function start() {
           target.focus()
         }
       }
-    } else if (event.target.matches('[data-tab]') && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
-      event.preventDefault()
-      const tabs = [...byId('tabs').children]
-      const delta = event.key === 'ArrowLeft' ? -1 : 1
-      const next = tabs[(tabs.indexOf(event.target) + delta + tabs.length) % tabs.length]
-      next.focus()
-      next.click()
     }
   })
 
+  byId('sheet').addEventListener('change', (event) => {
+    if (event.target.id !== 'chart-interval') return
+    state.chartInterval = event.target.value
+    paint()
+  })
   byId('sort').onchange = (event) => {
     state.sort = event.target.value
     paint()
@@ -254,7 +324,7 @@ async function start() {
     '資料來源為 FinMind、臺灣證券交易所及證券櫃檯買賣中心。個別行情的交易日、來源和查詢時間列在該標的旁。' +
     '盤中使用上一交易日收盤資料，收盤後依發布情況更新。盤後查不到當日價格時暫停該檔訊號。' +
     `股票清單共 ${catalog.codes.length.toLocaleString('zh-TW')} 檔，整理於 ${catalog.date}。` +
-    '最愛清單保存在此瀏覽器，查詢時會將個別證券代號送到行情提供者。'
+    '投資模式與最愛清單保存在此瀏覽器，查詢時會將個別證券代號送到資料提供者。'
   refresh()
 
   // 檢查時段切換及到期紀錄。隱藏分頁不輪詢，回到前景時立即確認。

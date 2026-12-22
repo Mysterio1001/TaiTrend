@@ -1,4 +1,4 @@
-export const HISTORY_LENGTH = 120
+export const HISTORY_LENGTH = 720
 
 export function isDate(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false

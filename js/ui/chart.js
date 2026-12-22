@@ -1,24 +1,45 @@
 import { maSeries } from '../analysis/index.js'
 import { escape, number } from './format.js'
 
-// 只畫最後一段可比收盤價。均線先用該段完整歷史計算，再裁切為顯示期間。
-export function chart(analysis, compact = false) {
+const intervals = { day: '每日收盤', week: '每週收盤', month: '每月收盤' }
+
+// 週期以週一或每月一日開始，只取各期最後一個可用交易日，包含未結束的本期。
+export function periodEnds(rows, interval) {
+  const ends = new Map()
+  rows.forEach(({ date }, i) => {
+    const key =
+      interval === 'week'
+        ? Math.floor((Date.parse(date) - Date.UTC(1970, 0, 5)) / (7 * 86400000))
+        : date.slice(0, 7)
+    ends.set(key, i)
+  })
+  return [...ends.values()]
+}
+
+// 只畫最後一段可比收盤價。均線先用完整日線計算，再裁切與取樣。
+export function chart(analysis, compact = false, interval = 'day') {
   const { closes, comparableCount, rows, priceBasis, change } = analysis
   if (!(comparableCount >= 2)) {
     return compact ? '' : '<p class="empty-note">尚無兩筆連續可比的收盤價可繪圖。</p>'
   }
   const history = closes.slice(-comparableCount)
-  const prices = history.slice(compact ? -30 : -90)
-  const length = prices.length
+  const prices = history.slice(-analysis.strategy.chartDays)
+  const days = prices.length
+  const selectable = !compact && analysis.mode === 'longTerm' && days >= 32
+  if (!selectable || !Object.hasOwn(intervals, interval)) interval = 'day'
+  const indices = interval === 'day' ? null : periodEnds(rows.slice(-days), interval)
+  const length = indices?.length ?? days
+  const sample = (values) => (indices ? indices.map((i) => values[i]) : values)
   const color = change > 0 ? 'var(--up)' : change < 0 ? 'var(--down)' : 'var(--flat)'
-  const series = [{ label: priceBasis, color, values: prices }]
+  const series = [{ label: priceBasis, color, values: sample(prices) }]
   if (!compact) {
-    for (const n of [20, 60]) {
+    const colors = ['var(--accent)', '#d88e00', '#9b73e6']
+    for (const [index, n] of analysis.strategy.ma.entries()) {
       if (history.length < n) continue
       series.push({
         label: 'MA' + n,
-        color: n === 20 ? 'var(--accent)' : '#e8a100',
-        values: maSeries(history, n).slice(-length)
+        color: colors[index],
+        values: sample(maSeries(history, n).slice(-days))
       })
     }
   }
@@ -54,10 +75,19 @@ export function chart(analysis, compact = false) {
   const legend = series
     .map((line) => `<span><i style="background:${line.color}"></i>${escape(line.label)}</span>`)
     .join('')
-  return `<svg class="chart" viewBox="0 0 720 260" role="img"
-      aria-label="近 ${length} 個交易日${escape(priceBasis)}走勢圖">
+  const control = selectable
+    ? `<div class="chart-control">
+    <label>走勢圖 <select id="chart-interval" aria-label="走勢圖顯示頻率">${Object.entries(intervals)
+      .map(
+        ([value, name]) => `<option value="${value}"${interval === value ? ' selected' : ''}>${name}</option>`
+      )
+      .join('')}</select></label>
+    ${indices ? '<span>每期取最後一筆，均線仍按交易日計算。</span>' : ''}</div>`
+    : ''
+  return `${control}<svg class="chart" viewBox="0 0 720 260" role="img"
+      aria-label="近 ${days} 個交易日${escape(priceBasis)}走勢圖，${intervals[interval]}">
     <g class="chart-labels" fill="var(--muted)" font-size="15">${axes}
-      <text x="${left}" y="252">${escape(rows.at(-length).date)}</text>
+      <text x="${left}" y="252">${escape(rows.at(-days + (indices?.[0] ?? 0)).date)}</text>
       <text x="${right}" y="252" text-anchor="end">${escape(rows.at(-1).date)}</text>
-    </g>${lines}</svg><div class="legend">${legend}</div>`
+    </g>${lines}</svg><div class="legend"><b>近 ${days} 個交易日</b>${legend}</div>`
 }

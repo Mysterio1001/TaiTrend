@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TaiTrend ｜ 歷史策略驗證</title>
+<style>/* theme */</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="top"><strong>Tai<span>Trend</span></strong><small id="date"></small></div>
+  <h1>投資策略的歷史表現</h1>
+  <p id="scope"></p>
+</div></header>
+<main class="wrap">
+ <section>
+  <div class="title"><h2>資產走勢</h2><div class="controls"><label for="line">圖表顯示</label><select id="line">
+    <option value="wealth">累積報酬</option><option value="drawdown">距前高的跌幅</option></select></div></div>
+  <div id="legend"></div>
+  <div id="plot"></div>
+  <p id="hint"></p>
+  <p>勾選策略名稱來比較走勢。滑動圖表或按左右方向鍵可查閱每日數值。</p>
+  <div id="main-table"></div>
+  <p>持股比重越低，保留的現金越多。請同時比較持股比重、回撤與報酬。0050 在期末繼續持有，沒有已平倉交易可計算勝率。</p>
+ </section>
+ <aside id="limitations"></aside>
+ <div class="nav"><label for="strategy">分析策略</label><select id="strategy"></select>
+ <a href="#tests">分期驗證</a><a href="#research">訊號研究</a><a href="#assets">逐檔比較</a><a href="#notes">資料與假設</a></div>
+ <div id="review"></div>
+ <section id="research">
+   <div class="title"><h2>多空溫度與訊號</h2><div class="controls"><select aria-label="訊號樣本期間" id="period"></select>
+   <select aria-label="觀察天數" id="horizon"></select></div></div>
+   <div id="study"></div>
+ </section>
+ <section id="assets"><h2>逐檔比較</h2><p>每檔各自從第一個可計算的收盤日起，以全額資金為預算估算整張委託。基準從下一個可成交開盤買進。與上方多檔組合的配置不同。</p><div id="singles"></div></section>
+ <section id="notes"><h2>資料與假設</h2><div id="notes-body"></div></section>
+ <footer>歷史模擬僅供研究。過去的結果無法保證未來報酬。</footer>
+</main>
+<script id="dataset" type="application/json">/* data */</script>
+<script>/* dashboard */</script>
+</body>
+</html>

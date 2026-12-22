@@ -64,7 +64,8 @@ function stat(label, value, detail) {
     <div class="big">${value}</div><div class="small">${detail}</div></div>`
 }
 
-export function market({ records, favorites }, summary, expectedDate) {
+export function market({ records, favorites, mode }, summary, expectedDate) {
+  const long = mode === 'longTerm'
   const index = records.TAIEX
   const a = index?.analysis
   const { count, up, entry, exit, weak } = summary
@@ -96,11 +97,15 @@ export function market({ records, favorites }, summary, expectedDate) {
   return (
     stat('加權指數（大盤）', quote, indexInfo) +
     stat('市場氣氛', mood, scope) +
-    stat('留意進場', total(entry), count ? '我的最愛中符合進場條件' : '尚無可分析的最愛') +
     stat(
-      '留意出場／偏弱',
+      long ? '長期趨勢觀察' : '留意進場',
+      total(entry),
+      count ? (long ? '我的最愛中符合長期觀察條件' : '我的最愛中符合進場條件') : '尚無可分析的最愛'
+    ) +
+    stat(
+      long ? '長期過熱／偏弱' : '留意出場／偏弱',
       total(exit + weak),
-      count ? `出場 ${exit} 檔 · 偏弱 ${weak} 檔` : '尚無可分析的最愛'
+      count ? `${long ? '過熱' : '出場'} ${exit} 檔 · 偏弱 ${weak} 檔` : '尚無可分析的最愛'
     )
   )
 }

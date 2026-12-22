@@ -71,6 +71,42 @@ test('FinMind 代號含英數混排可查詢，無公告價格、錯誤代號、
   assert.equal(result.source, 'FinMind')
 })
 
+test('一次請求多個週期所需日線，僅保留最近 720 筆有效交易日', async (t) => {
+  const data = []
+  for (let time = Date.parse(today.expectedDate); data.length < 750; time -= 86400000) {
+    const day = new Date(time)
+    if (![0, 6].includes(day.getUTCDay())) data.unshift(price(day.toISOString().slice(0, 10), 100))
+  }
+  const calls = mockApi(t, () => ({ data }))
+  const { rows } = await fetchHistory(listed, today)
+  assert.equal(calls.length, 1)
+  assert.ok(calls[0].searchParams.get('start_date') <= data[0].date)
+  assert.equal(rows.length, 720)
+  assert.equal(rows[0].date, data.at(-720).date)
+  assert.equal(rows.at(-1).date, today.expectedDate)
+})
+
+test('FinMind 無資料時，交易所月表補足年線即停止', async (t) => {
+  const calls = mockApi(t, (url) => {
+    if (url.hostname === 'api.finmindtrade.com') return { data: [] }
+    const month = url.searchParams.get('date').slice(4, 6)
+    const data = Array.from({ length: 20 }, (_, i) => [
+      '115/' + month + '/' + (i + 1),
+      '1000',
+      '',
+      '',
+      '100',
+      '0'
+    ])
+    return { data }
+  })
+  const { rows, source } = await fetchHistory({ code: 'TAIEX', market: '上市' }, today)
+  assert.equal(source, 'TWSE')
+  assert.equal(calls.length, 13)
+  assert.equal(rows.length, 240)
+  assert.equal(rows[0].date, '2026-01-01')
+})
+
 test('前一交易日的 FinMind 日線由 TWSE 補齊，股數與價差保留正確單位', async (t) => {
   const calls = mockApi(t, (url) => {
     if (url.hostname === 'api.finmindtrade.com') return { data: [price('2026-12-21', 2195)] }
