@@ -151,6 +151,58 @@ test('資料不足或不適用策略的商品保留可用指標和風險說明�
   }
 })
 
+test('歷史不足列出可用與缺少的筆數，行情過期後條列不沿用舊判斷', () => {
+  const history = rows.slice(-42)
+  const record = { ...current, analysis: analyze(info.code, history, info) }
+  assert.match(card(info, false, record), /波段操作需要 60 筆收盤價，目前有 42 筆可用，還差 18 筆/)
+  assert.match(stockRow(info, false, record), /資料不足.*收盤價還差 18 筆/)
+  assert.doesNotMatch(stockRow(info, false, { ...record, status: 'stale' }), /還差|row-hint/)
+  const short = { ...current, analysis: analyze(info.code, history, info, 'shortTerm') }
+  assert.doesNotMatch(stockRow(info, false, short), /資料不足|row-hint/)
+})
+
+test('價格中斷說明可用日期，僅在該日的除權息或分割資料待確認時提示', () => {
+  const data = structuredClone(rows)
+  Object.assign(data[1], { nonComparable: true, adjustmentPending: true })
+  const start = data.at(-42)
+  start.nonComparable = true
+  for (const pending of [false, true]) {
+    start.adjustmentPending = pending
+    const analysis = analyze(info.code, data, info)
+    const record = { ...current, analysis }
+    const hint = pending ? '除權息或分割資料待確認' : '前後價格無法比較'
+    assert.ok(analysis.plain.includes(start.date))
+    assert.match(analysis.plain, /42 筆可用，還差 18 筆/)
+    const detail = sheetContent(info.code, record)
+    assert.ok(detail.includes(analysis.dataNote))
+    for (const html of [...listViews(record), detail]) {
+      assert.ok(html.includes(hint))
+      assert.doesNotMatch(html, /多空溫度|進出場觀察/)
+    }
+    if (!pending) assert.doesNotMatch(analysis.plain, /除權息|分割/)
+  }
+})
+
+test('成交量異常分別說明當日零成交、前期均量為零及缺漏筆數', () => {
+  const zero = structuredClone(rows)
+  zero.at(-1).volume = 0
+  const previous = structuredClone(rows)
+  for (const row of previous.slice(-21, -1)) row.volume = 0
+  const incomplete = structuredClone(rows)
+  for (const i of [-1, -21, -22]) incomplete.at(i).volume = null
+  for (const [data, reason] of [
+    [zero, '最新交易日成交量為零'],
+    [previous, '前 20 日均量為零'],
+    [incomplete, '成交量缺 2 筆']
+  ]) {
+    const record = { ...current, analysis: analyze(info.code, data, info) }
+    for (const html of [...listViews(record), sheetContent(info.code, record)]) {
+      assert.ok(html.includes(reason))
+      assert.doesNotMatch(html, /多空溫度|進出場觀察/)
+    }
+  }
+})
+
 test('大盤保留小數二位及獨立日期，舊資料不產生市場氣氛', () => {
   const a = { ...current.analysis, price: 23789.56, change: -112.38 }
   const state = { records: { TAIEX: { ...current, analysis: a } }, favorites: [] }

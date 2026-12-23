@@ -285,6 +285,58 @@ async function checkStockViews(browser, url) {
   console.log('✓ 卡片和條列共用漲紅跌綠的現價，手機條列固定近 5 日漲跌，詳情保留來源，重載還原檢視')
 }
 
+async function checkIncompleteHistory(browser, url) {
+  const { context, page, errors } = await createSession(browser, url)
+  await page.clock.setFixedTime(frozenTime)
+  const data = history('0056', 100, tradingDay)
+  for (const row of data.slice(-42)) Object.assign(row, { open: 97, max: 98, min: 96, close: 97 })
+  const date = data.at(-42).date
+  const [y, m, d] = date.split('-')
+  let published = false
+  let attempts = 0
+  const reply = (route, json) => route.fulfill({ json, headers: { 'Access-Control-Allow-Origin': '*' } })
+  await page.route('https://api.finmindtrade.com/**', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    if (params.get('data_id') !== '0056') return route.fallback()
+    if (params.get('dataset') === 'TaiwanStockPrice') return reply(route, { data })
+    return route.abort()
+  })
+  await page.route('https://www.twse.com.tw/rwd/zh/exRight/TWT49U**', (route) => {
+    attempts++
+    return reply(route, {
+      stat: 'OK',
+      fields: ['資料日期', '股票代號', '股票名稱', '除權息前收盤價', '除權息參考價'],
+      data: published ? [[`${y - 1911}年${m}月${d}日`, '0056', '元大高股息', '100', '97']] : []
+    })
+  })
+  await page.goto(url.href)
+  await page.locator('#search-input').fill('0056')
+  await page.locator('#search-list [data-star="0056"]').click()
+  const card = page.locator('#grid .card:has([data-open="0056"])')
+  await card.locator('[data-retry]').waitFor()
+  assert.match(await card.innerText(), /除權息或分割資料待確認.*42 筆可用，還差 18 筆/)
+  assert.equal(await card.locator('.score-txt').count(), 0)
+  await page.setViewportSize({ width: 320, height: 812 })
+  await page.locator('#view-switch [data-view="list"]').click()
+  const row = page.locator('#grid .stock-row:has([data-open="0056"])')
+  assert.match(await row.innerText(), /除權息或分割資料待確認/)
+  await checkWidth(page, 'html')
+  await row.locator('[data-open]').click()
+  const sheet = page.locator('#sheet')
+  assert.match(await sheet.innerText(), /還差 18 筆/)
+  published = true
+  await sheet.locator('[data-retry]').click()
+  await sheet.locator('.score-txt').waitFor()
+  assert.match(await sheet.innerText(), /收盤價與月線同為 97/)
+  assert.match(await sheet.innerText(), /證交所除權息/)
+  assert.equal(await row.locator('[data-retry]').count(), 0)
+  assert.equal(await row.locator('.score-txt').innerText(), '50 分')
+  assert.equal(attempts, 2)
+  assert.deepEqual(errors, [])
+  await context.close()
+  console.log('✓ 資料不足顯示斷點與缺少筆數，單檔補查後條列與詳情同步恢復評分及觀望原因')
+}
+
 async function checkModes(browser, url) {
   const { context, page, api, errors } = await createSession(browser, url)
   await page.clock.setFixedTime(frozenTime)
@@ -605,6 +657,7 @@ async function main() {
     await run(browser, url)
     await checkDates(browser, url)
     await checkStockViews(browser, url)
+    await checkIncompleteHistory(browser, url)
     await checkModes(browser, url)
   } finally {
     await browser.close()

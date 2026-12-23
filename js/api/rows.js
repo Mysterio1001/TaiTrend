@@ -43,7 +43,8 @@ export function normalizeRows(input, { until } = {}) {
       volume,
       spread: Number.isFinite(spread) ? spread : null,
       adjustedClose: Number.isFinite(adjustedClose) && adjustedClose > 0 ? adjustedClose : null,
-      nonComparable: row.nonComparable === true
+      nonComparable: row.nonComparable === true,
+      ...(row.adjustmentPending === true && row.nonComparable && !adjustedClose ? { adjustmentPending: true } : {})
     })
   }
   const rows = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date))

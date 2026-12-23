@@ -78,7 +78,11 @@ export function unavailable(record, expectedDate) {
 }
 
 export function retry(code, record) {
-  if (!['error', 'stale', 'pending'].includes(record?.status)) return ''
+  const incomplete =
+    record?.status === 'current' &&
+    record.analysis?.indicatorsReady === false &&
+    (record.warning || record.analysis.discontinuity)
+  if (!incomplete && !['error', 'stale', 'pending'].includes(record?.status)) return ''
   return `<button type="button" class="tab" data-retry="${escape(code)}"
     aria-label="重新查詢 ${escape(code)}">重新查詢</button>`
 }

@@ -11,8 +11,8 @@ const STOCK_VIEW = 'taitrend-stock-view-v1'
 // 三年行情以陣列保存，讀取時仍以物件格式驗證，並相容舊版 120 日快取。
 function unpack(row) {
   if (!Array.isArray(row)) return row
-  const [date, open, high, low, close, volume, spread, adjustedClose, nonComparable] = row
-  return { date, open, high, low, close, volume, spread, adjustedClose, nonComparable }
+  const [date, open, high, low, close, volume, spread, adjustedClose, nonComparable, adjustmentPending] = row
+  return { date, open, high, low, close, volume, spread, adjustedClose, nonComparable, adjustmentPending }
 }
 
 export function createCache(storage) {
@@ -54,7 +54,12 @@ export function createCache(storage) {
     const rows = normalizeRows(raw.rows.map(unpack))
     if (!rows.length || rows.length !== raw.rows.length) return null
     const warning = typeof raw.warning === 'string' ? raw.warning : ''
-    const needsRefresh = !!raw.needsRefresh || raw.historyLength !== HISTORY_LENGTH
+    // 升級時只重查舊版沒補過的短歷史或年線內的斷點，完整行情不需集體重抓。
+    const target = strategies.longTerm.minDays
+    const unchecked =
+      !raw.historyChecked &&
+      (rows.length < target || rows.slice(1 - target).some((r) => r.nonComparable && !r.adjustedClose))
+    const needsRefresh = !!raw.needsRefresh || raw.historyLength !== HISTORY_LENGTH || unchecked
     return { source: raw.source, fetchedAt: raw.fetchedAt, warning, rows, needsRefresh }
   }
 
@@ -77,9 +82,14 @@ export function createCache(storage) {
       r.volume,
       r.spread,
       r.adjustedClose,
-      r.nonComparable
+      r.nonComparable,
+      ...(r.adjustmentPending ? [true] : [])
     ])
-    const data = { code, source, fetchedAt, rows: packed, warning, historyLength: HISTORY_LENGTH }
+    const data = {
+      code, source, fetchedAt, rows: packed, warning,
+      historyLength: HISTORY_LENGTH,
+      historyChecked: true
+    }
     if (write(key, data)) return true
     try {
       const old = Object.keys(storage)

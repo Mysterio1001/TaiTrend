@@ -1,5 +1,6 @@
 import { request } from './request.js'
-import { HISTORY_LENGTH, normalizeRows, number } from './rows.js'
+import { normalizeRows, number } from './rows.js'
+import { strategies } from '../analysis/strategies.js'
 
 function tradingDate(value) {
   const match = /^(\d{3})\/(\d{1,2})\/(\d{1,2})$/.exec(value)
@@ -89,24 +90,112 @@ async function monthRows(code, market, month, signal) {
     .filter((row) => (isIndex || row.open !== null) && row.date.replaceAll('-', '').startsWith(month))
 }
 
-export async function exchangeHistory({ code, market }, until, primary, signal) {
-  const cursor = new Date(until.slice(0, 7) + '-01T00:00:00Z')
-  const last = primary.at(-1)?.date
-  let rows = []
-  // 主來源完全缺席時，月表只補到足以算年線，避免逐月下載三年資料。
-  for (let i = 0; i < 15; i++) {
-    const month = cursor.toISOString().slice(0, 7).replace('-', '')
-    const chunk = await monthRows(code, market, month, signal)
-    // 同一天應只採用主來源，避免備援的重疊日期干擾下一日比價。
-    rows = normalizeRows([...chunk.filter((row) => !last || row.date > last), ...rows], { until })
-    if (rows.length === HISTORY_LENGTH || (!last && rows.length >= 240)) break
-    // 備援只補尚未發布的交易日期，不重複下載整段歷史資料。
-    if (last && month <= last.slice(0, 7).replace('-', '')) {
-      if (!rows.length || rows.at(-1).date <= last) return []
-      return normalizeRows([...primary, ...rows], { until })
-    }
-    if (!chunk.length && i > 0) break
-    cursor.setUTCMonth(cursor.getUTCMonth() - 1)
+function previousMonth(month) {
+  const date = new Date(month + '-01T00:00:00Z')
+  date.setUTCMonth(date.getUTCMonth() - 1)
+  return date.toISOString().slice(0, 7)
+}
+
+// 兩來源必須有重疊日。同日報價不一致時，只在次日公布的漲跌價差能核對主來源前收時續接。
+function matchesLast(chunk, last, next) {
+  const overlap = chunk.find((row) => row.date === last.date)
+  if (!overlap) return false
+  if (overlap.close === last.close) return true
+  return (
+    !next.nonComparable &&
+    Number.isFinite(next.spread) &&
+    Math.abs(next.close - next.spread - last.close) <= 0.0001
+  )
+}
+
+// 只採用第一筆前的歷史資料，不用快取填補最新報價。還原基準須由本次最後交易日重新計算。
+function withCachedHistory(rows, previousRows) {
+  if (!previousRows?.length) return rows
+  const first = rows[0]
+  const index = previousRows.findIndex((row) => row.date === first.date && row.close === first.close)
+  if (index < 1) return rows
+  const older = previousRows.slice(0, index).map((row) => ({
+    ...row,
+    adjustedClose: null,
+    adjustmentPending: false
+  }))
+  const join = previousRows[index].nonComparable ? { ...first, nonComparable: true } : first
+  return normalizeRows([...older, join, ...rows.slice(1)])
+}
+
+// 從第一筆所在月查起，切點當日必須同價，並保留交易所的不比價標記，供後續核對還原依據。
+async function withEarlierMonths(rows, read) {
+  const first = rows[0]
+  let month = first.date.slice(0, 7)
+  const chunk = normalizeRows(await read(month), { until: first.date })
+  const overlap = chunk.at(-1)
+  if (overlap?.date !== first.date || overlap.close !== first.close) return rows
+  const prefix = chunk.slice(0, -1)
+  while (prefix.length + rows.length < strategies.longTerm.minDays) {
+    month = previousMonth(month)
+    const earlier = normalizeRows(await read(month))
+    if (!earlier.length) break
+    prefix.unshift(...earlier)
   }
-  return rows
+  if (!prefix.length) return rows
+  const join = overlap.nonComparable ? { ...first, nonComparable: true } : first
+  return normalizeRows([...prefix, join, ...rows.slice(1)])
+}
+
+export async function exchangeHistory({ code, market }, until, primary, signal, previousRows) {
+  const target = strategies.longTerm.minDays
+  const months = new Map()
+  let warning = ''
+  // 補最新交易日和向前補歷史共用月表，最多查 15 個月。失敗只停止補查，不丟棄已取得的行情。
+  async function read(month) {
+    if (months.has(month)) return months.get(month)
+    if (months.size >= 15 || warning) return []
+    try {
+      const chunk = await monthRows(code, market, month.replace('-', ''), signal)
+      months.set(month, chunk)
+      return chunk
+    } catch (error) {
+      signal?.throwIfAborted()
+      warning = error.message
+      return []
+    }
+  }
+
+  const last = primary.at(-1)
+  let rows = primary
+  let includesPrimary = !!last
+  let usedExchange = false
+  let usedCache = false
+  if (last?.date !== until) {
+    // 先由最新月份往前查，當月還沒有任何報價時才容許從上個月開始。
+    let recent = []
+    const currentMonth = until.slice(0, 7)
+    for (let month = currentMonth; recent.length < target; month = previousMonth(month)) {
+      const chunk = await read(month)
+      const newer = normalizeRows(chunk.filter((row) => !last || row.date > last.date), { until })
+      recent = normalizeRows([...newer, ...recent])
+      if (!last && recent.length) break
+      if (month === last?.date.slice(0, 7)) {
+        if (recent.length && matchesLast(normalizeRows(chunk, { until }), last, recent[0])) {
+          rows = normalizeRows([...primary, ...recent], { until })
+        }
+        break
+      }
+      if (!newer.length && (month !== currentMonth || warning)) break
+    }
+    usedExchange = recent.length > 0
+    if (rows === primary && recent.length) {
+      rows = recent
+      includesPrimary = false
+    }
+  }
+
+  // 日期正確但歷史偏短，或主來源缺席時，先嘗試同股歷史快取，仍不夠才查更早的月表。
+  if (rows.length && rows.length < target && (!last || (includesPrimary && rows.at(-1).date === until))) {
+    const cached = withCachedHistory(rows, previousRows)
+    usedCache = cached !== rows
+    rows = cached.length >= target ? cached : await withEarlierMonths(cached, read)
+    if (rows !== cached) usedExchange = true
+  }
+  return { rows, includesPrimary, usedExchange, usedCache, warning }
 }

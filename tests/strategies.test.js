@@ -70,6 +70,7 @@ test('可比收盤不足時依所選週期停止評分，不補長均線、不�
   assert.equal(run(history(239), 'longTerm').rangeHigh, null)
   assert.equal(run(history(119), 'swing').ma120, null)
   assert.equal(run(history(119), 'swing').ready, true)
+  assert.match(run(history(119), 'swing').reasons.join(''), /MA120 還差 1 筆收盤價/)
   assert.equal(run(history(5), 'shortTerm').periodReturn, null)
 })
 
@@ -155,6 +156,49 @@ test('短線均線需同時確認價格、MA5、MA10、MA20 與 RSI6，波段與
   near(short.rsi, (4 / 6) * 100)
   near(swing.rsi, (8 / 14) * 100)
   near(long.rsi, (12 / 22) * 100)
+})
+
+test('收盤突破但量不足，觀望說明沿用各週期的前高、量比與均線門檻', () => {
+  const rows = history(60).map((row, i) => ({ ...row, close: i % 2 ? 99 : 101 }))
+  Object.assign(rows.at(-1), { close: 103, volume: 88 })
+  const short = run(rows, 'shortTerm')
+  const swing = run(rows, 'swing')
+  for (const a of [short, swing]) {
+    assert.equal(a.signal, '觀望')
+    assert.deepEqual(a.reasonCodes, ['NO_SIGNAL'])
+    assert.match(a.plain, /前 20 日均量的 0.88 倍/)
+  }
+  assert.match(short.plain, /突破前 10 日.*未達 1.5 倍.*10 日均線.*1.5%/)
+  assert.match(swing.plain, /突破前 20 日.*未達 1.3 倍.*月線.*2%/)
+  for (const row of rows) row.volume = 1000
+  rows.at(-1).volume = 1299
+  const rounded = run(rows, 'swing')
+  assert.match(rounded.plain, /略低於前 20 日均量的 1.3 倍/)
+  assert.doesNotMatch(rounded.reasons.join(''), /1.3 倍，未達 1.3 倍/)
+})
+
+test('觀望時分開說明收盤位置、均線排列與長期觀察範圍', () => {
+  const rows = history().map((row) => ({ ...row, close: 100 }))
+  for (const mode of modes) {
+    const a = run(rows, mode)
+    assert.equal(a.signal, '觀望')
+    assert.match(a.plain, /同為 100/)
+    assert.doesNotMatch(a.plain, /低於|高於|未達/)
+  }
+  const long = (price, prior) => {
+    const data = rows.map((r, i) => ({
+      ...r,
+      close: i < 120 ? 90 : i < 180 ? prior : i % 2 ? 99 : 101
+    }))
+    data.at(-1).close = price
+    const a = run(data, 'longTerm')
+    assert.deepEqual(a.reasonCodes, ['NO_SIGNAL'])
+    assert.doesNotMatch(a.plain, /成交量|進場|出場/)
+    return a.plain
+  }
+  assert.match(long(99.5, 97), /收盤價低於季線/)
+  assert.match(long(101.2, 102), /季線仍低於半年線/)
+  assert.match(long(106, 97), /季線 5.88%，超過 5%/)
 })
 
 test('長期弱勢由年線及季線、半年線相對位置判斷；過熱只提示技術風險', () => {

@@ -112,12 +112,16 @@ export function createMarket({
     const { code, expectedDate, controller } = job
     const previous = state.records[code]
     try {
-      const result = await history(info(code), { expectedDate, signal: controller.signal })
+      const old = previous.analysis
+      const result = await history(info(code), {
+        expectedDate,
+        signal: controller.signal,
+        previousRows: old?.rows
+      })
       synchronize()
       if (jobs.get(code) !== job) return
       const rows = normalizeRows(result.rows, { until: expectedDate })
       if (!rows.length) throw new Error('未取得有效日線')
-      const old = previous.analysis
       if (old && rows.at(-1).date < old.date) throw new Error('來源行情早於既有資料，已保留較新的行情')
       // 跨日備援有完整波段資料時仍應顯示新收盤，中長期會自行檢查年線是否足夠。
       const required = old?.date === rows.at(-1).date ? strategies.longTerm.minDays : strategies.swing.minDays

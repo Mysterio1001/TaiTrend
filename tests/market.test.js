@@ -106,6 +106,27 @@ test('TT-003 儲存空間不足或無法使用時仍能查行情和在記憶體�
   assert.equal(notices.length, 1)
 })
 
+test('舊版快取只重查缺歷史或有近期價格斷點的行情，不重複補查已處理的新股', async () => {
+  for (const scenario of ['短歷史', '近期斷點', '早期斷點', '完整']) {
+    const storage = memory()
+    const quote = history(session.expectedDate, 101, scenario === '短歷史' ? 32 : 260)
+    if (scenario === '近期斷點') quote.rows.at(-42).nonComparable = true
+    if (scenario === '早期斷點') quote.rows.at(-240).nonComparable = true
+    storage.setItem('taitrend-quote-v2:2330', JSON.stringify({
+      ...quote, code: '2330', fetchedAt: now, historyLength: 720
+    }))
+    let calls = 0
+    const load = () => setup((_, { previousRows }) => {
+      calls++
+      assert.equal(previousRows.length, quote.rows.length)
+      return quote
+    }, [], storage).market.request('2330')
+    await load()
+    await load()
+    assert.equal(calls, ['短歷史', '近期斷點'].includes(scenario) ? 1 : 0, scenario)
+  }
+})
+
 test('TT-003/005 已驗證的快取可重用，逾時、跨交易日或手動更新才重查', async () => {
   let calls = 0
   const quote = () => {

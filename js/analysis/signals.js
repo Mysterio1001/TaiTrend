@@ -40,6 +40,15 @@ function scoreOf(a) {
   return Math.max(4, Math.min(96, Math.round(score)))
 }
 
+function volumeNote(a, strongVolume) {
+  const ratio = fmt(a.volRatio)
+  const threshold = a.strategy.volume
+  // 避免小數進位後顯示「1.3 倍未達 1.3 倍」。
+  if (!strongVolume && ratio === fmt(threshold)) return `成交量略低於前 20 日均量的 ${threshold} 倍。`
+  if (ratio === '0') return `成交量不到前 20 日均量的 0.01 倍，未達 ${threshold} 倍放量門檻。`
+  return `成交量為前 20 日均量的 ${ratio} 倍，${strongVolume ? '達到' : '未達'} ${threshold} 倍放量門檻。`
+}
+
 function describe(a) {
   const s = a.strategy
   const referenceName = a.mode === 'swing' ? '月線' : 'MA' + s.referenceDays
@@ -59,8 +68,11 @@ function describe(a) {
       ' ' +
       fmt(a.reference) +
       '。',
-    s.ma.map((n) => 'MA' + n + ' ' + (a['ma' + n] === null ? '資料不足' : fmt(a['ma' + n]))).join('、') +
-      '。',
+    s.ma
+      .map((n) =>
+        a['ma' + n] === null ? `MA${n} 還差 ${n - a.comparableCount} 筆收盤價` : `MA${n} ${fmt(a['ma' + n])}`
+      )
+      .join('、') + '。',
     'RSI（' +
       s.rsiPeriod +
       ' 日）' +
@@ -75,14 +87,7 @@ function describe(a) {
   const nearHigh = !high && a.hi20 > a.lo20 && a.price >= a.priorHigh * 0.995
   const strongVolume = s.volume !== undefined && a.volRatio >= s.volume
   if (a.mode !== 'longTerm') {
-    reasons.push(
-      '成交量為前 20 日均量的 ' +
-        fmt(a.volRatio) +
-        ' 倍，' +
-        (strongVolume ? '達到 ' : '未達 ') +
-        s.volume +
-        ' 倍放量門檻。'
-    )
+    reasons.push(volumeNote(a, strongVolume))
     if (high || nearHigh) {
       reasons.push(
         (high ? '收盤突破' : '接近') +
@@ -104,6 +109,44 @@ function describe(a) {
     )
   }
   return { heat, high, nearHigh, strongVolume, reasons, referenceName }
+}
+
+// 已判定為觀望才解釋原因，沿用該週期的指標與門檻。
+function explainWait(a, trendKey, { high, strongVolume }) {
+  const s = a.strategy
+  const line = { 10: ' 10 日均線', 20: '月線', 60: '季線' }[s.referenceDays]
+  const notes = []
+  if (s.volume !== undefined && high && !strongVolume) {
+    notes.push(`股價突破前 ${s.referenceDays} 日最高收盤價，但${volumeNote(a, strongVolume)}`)
+  }
+  if (a.referenceBias > s.nearMA) {
+    const gap = fmt(a.referenceBias)
+    notes.push(
+      gap === fmt(s.nearMA)
+        ? `收盤高出${line}的幅度略超過 ${s.nearMA}% 的觀察範圍。`
+        : `收盤高出${line} ${gap}%，超過 ${s.nearMA}% 的觀察範圍。`
+    )
+  }
+  if (notes.length) return notes.join('')
+  if (a.price === a.reference) return `收盤價與${line}同為 ${fmt(a.reference)}，走勢暫時沒有明確方向。`
+  if (a.price < a.reference) return `收盤價低於${line} ${fmt(a.reference)}，長期方向尚未明朗。`
+  if (trendKey !== 'up') {
+    if (a.mode === 'shortTerm') {
+      return a.ma5 <= a.ma10
+        ? '5 日均線尚未高於 10 日均線，短線仍在整理。'
+        : '10 日均線仍低於月線，短線仍在整理。'
+    }
+    if (a.mode === 'longTerm') {
+      const pair = a.ma60 < a.ma120 ? '季線仍低於半年線' : '半年線仍低於年線'
+      return `${pair}，長期方向尚未明朗。`
+    }
+    return a.change > 0
+      ? '股價反彈至月線上方，但月線仍低於季線，上升趨勢尚未確認。'
+      : '收盤價已高於月線，但月線仍低於季線，股價仍在盤整。'
+  }
+  const limit = a.rsi < s.minRSI ? s.minRSI : s.maxRSI
+  const rsi = fmt(a.rsi) === fmt(limit) ? '' : ` ${fmt(a.rsi)}`
+  return `收盤價接近${line}，但 RSI${rsi} 不在 ${s.minRSI}～${s.maxRSI} 的觀察範圍內。`
 }
 
 function decision(a, trendKey, facts) {
@@ -203,7 +246,7 @@ function decision(a, trendKey, facts) {
     signal: '觀望',
     signalKey: 'neutral',
     reasonCodes: ['NO_SIGNAL'],
-    plain: '目前未達' + s.name + '的技術觀察條件。',
+    plain: explainWait(a, trendKey, facts),
     entryText: long ? '暫無明確的長期技術訊號。' : '暫無進場訊號，繼續觀察價格與成交量的變化。',
     exitText: watch
   }

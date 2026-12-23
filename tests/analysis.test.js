@@ -109,6 +109,17 @@ test('TT-007 乖離過熱時不將正常的 RSI 當成觸發原因', () => {
   assert.match(a.entryText, /不列為進場/)
 })
 
+test('波段觀望區分股價盤整與 RSI 未落在月線附近的觀察範圍', () => {
+  const sideways = result([...flat(40, 102), ...range(19, 99, 101), 100.3])
+  const momentum = result([...flat(40, 95), 103, ...flat(5), ...flat(5, 99), ...flat(8), 101])
+  for (const a of [sideways, momentum]) {
+    assert.deepEqual(a.reasonCodes, ['NO_SIGNAL'])
+    assert.doesNotMatch(a.plain, /未達波段操作|資料不足/)
+  }
+  assert.match(sideways.plain, /月線仍低於季線.*盤整/)
+  assert.match(momentum.plain, /RSI 66\.67.*40～66/)
+})
+
 test('TT-007 明細與摘要的月線附近門檻相同，正乖離 2% 可列入，多一點即不列入', () => {
   const make = (end) => result([...flat(40), 98, ...range(18, 99, 101), end])
   const a = make(102)

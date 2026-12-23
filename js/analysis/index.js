@@ -7,27 +7,46 @@ import { strategies } from './strategies.js'
 export { maSeries } from './indicators.js'
 export { classifyProduct }
 
+function volumeIssue(rows) {
+  if (rows.at(-1).volume === 0) return '最新交易日成交量為零'
+  const missing = rows.slice(-21).filter(({ volume }) => !Number.isFinite(volume) || volume < 0).length
+  return missing ? `成交量缺 ${missing} 筆` : '前 20 日均量為零'
+}
+
 function unavailable(a) {
   const reasonCodes = [],
     reasons = []
+  let dataHint = ''
   if (a.comparableCount < a.strategy.minDays) {
+    const missing = a.strategy.minDays - a.comparableCount
+    dataHint = `收盤價還差 ${missing} 筆`
     if (a.discontinuity) {
       reasonCodes.push('PRICE_DISCONTINUITY')
-      reasons.push(a.dataNote)
+      // 最近一段可比行情的第一天，才是目前阻礙分析的分界。
+      const start = a.comparableCount ? a.rows.at(-a.comparableCount) : null
+      if (!start) {
+        dataHint = '缺少最新收盤價'
+        reasons.push('最新交易日缺少有效收盤價。')
+      } else {
+        dataHint = start.adjustmentPending ? '除權息或分割資料待確認' : '前後價格無法比較'
+        reasons.push(`${dataHint}，目前只能使用 ${start.date} 起的收盤價。`)
+      }
     }
     reasonCodes.push('SHORT_HISTORY')
     reasons.push(
-      `目前有 ${a.comparableCount} 筆可比收盤價，${a.strategy.name}需要 ${a.strategy.minDays} 筆，還差 ${a.strategy.minDays - a.comparableCount} 筆。`
+      `${a.strategy.name}需要 ${a.strategy.minDays} 筆收盤價，目前有 ${a.comparableCount} 筆可用，還差 ${missing} 筆。`
     )
   } else if (!a.indicatorsReady) {
     reasonCodes.push('VOLUME_UNAVAILABLE')
-    reasons.push(a.volRatio === 0 ? '最新交易日成交量為零。' : '成交量資料不完整或前 20 日平均成交量為零。')
+    dataHint = volumeIssue(a.rows)
+    reasons.push(dataHint + '。')
   }
   if (a.restricted) {
     reasonCodes.push('PRODUCT_RESTRICTED')
     reasons.push(a.product + ' 不適用一般股票的進出場策略。')
   }
   return {
+    dataHint,
     plain: reasons.join('') + '暫不提供評分與進出場訊號。',
     entryText: '暫不提供進場參考。',
     exitText: '暫不提供出場參考。',

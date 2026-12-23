@@ -11,6 +11,22 @@ function price(date, close, spread) {
   return { date, open: close, max: close, min: close, close, spread, Trading_Volume: 1000 }
 }
 
+function exchangePrice(date, close, spread = '') {
+  return ['115/' + date, '2000', '', close, close, close, close, spread]
+}
+
+function cachedYear() {
+  return Array.from({ length: 240 }, (_, i) => ({
+    date: new Date(Date.parse('2026-12-21') - (239 - i) * 86400000).toISOString().slice(0, 10),
+    open: 100,
+    high: 100,
+    low: 100,
+    close: 100,
+    volume: 5000,
+    adjustedClose: 90
+  }))
+}
+
 function mockApi(t, handle) {
   const calls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
@@ -50,6 +66,7 @@ test('日線移除無價、無效交易日、錯誤欄位與超出預期日期�
 
 test('FinMind 代號含英數混排可查詢，無公告價格、錯誤代號、欄位缺失和超前資料都捨棄', async (t) => {
   const calls = mockApi(t, (url) => {
+    if (url.hostname === 'www.twse.com.tw') return { data: [] }
     assert.equal(url.searchParams.get('data_id'), '2887Z1')
     assert.equal(url.searchParams.get('end_date'), today.expectedDate)
     return {
@@ -65,7 +82,8 @@ test('FinMind 代號含英數混排可查詢，無公告價格、錯誤代號、
     }
   })
   const result = await fetchHistory({ ...listed, code: '2887Z1' }, today)
-  assert.equal(calls.length, 1)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].searchParams.get('stockNo'), '2887Z1')
   assert.equal(result.rows.length, 1)
   assert.equal(result.rows[0].close, 19.6)
   assert.equal(result.source, 'FinMind')
@@ -105,6 +123,146 @@ test('FinMind 無資料時，交易所月表補足年線即停止', async (t) =>
   assert.equal(calls.length, 13)
   assert.equal(rows.length, 240)
   assert.equal(rows[0].date, '2026-01-01')
+})
+
+test('主來源日期正確但歷史偏短時向前補到年線，重疊日期保留主來源價格和成交量', async (t) => {
+  const calls = mockApi(t, (url) => {
+    if (url.hostname === 'api.finmindtrade.com') {
+      return { data: [price('2026-12-21', 100), price('2026-12-22', 101, 1)] }
+    }
+    const month = url.searchParams.get('date').slice(4, 6)
+    const data = Array.from({ length: 20 }, (_, i) => exchangePrice(month + '/' + (i + 1), 100))
+    if (month === '12') data.push(exchangePrice('12/21', 100), exchangePrice('12/22', 90))
+    return { data }
+  })
+  const { rows, source } = await fetchHistory(listed, today)
+  assert.equal(source, 'FinMind + TWSE')
+  assert.equal(calls.length, 13)
+  assert.equal(rows.length, 242)
+  assert.equal(rows.at(-1).close, 101)
+  assert.equal(rows.at(-2).volume, 1000)
+  assert.equal(rows.at(-3).volume, 2000)
+  assert.ok(rows.every((row) => !row.nonComparable))
+})
+
+test('同股歷史快取與新資料首日同價才補入前綴，沿用原始行情但不沿用舊還原價', async (t) => {
+  const previousRows = cachedYear()
+  const original = structuredClone(previousRows)
+  const calls = mockApi(t, (url) =>
+    url.hostname === 'api.finmindtrade.com'
+      ? { data: [price('2026-12-21', 100), price('2026-12-22', 101, 1)] }
+      : { data: [] }
+  )
+  const { rows, source } = await fetchHistory(listed, { ...today, previousRows })
+  assert.equal(calls.length, 1)
+  assert.equal(source, 'FinMind + 歷史快取')
+  assert.equal(rows.length, 241)
+  assert.equal(rows.at(-2).volume, 1000)
+  assert.equal(rows.at(-3).volume, 5000)
+  assert.ok(rows.every((row) => row.adjustedClose === null))
+  assert.deepEqual(previousRows, original)
+  previousRows.at(-1).close = 99
+  const fresh = await fetchHistory(listed, { ...today, previousRows })
+  assert.equal(fresh.rows.length, 2)
+  assert.equal(fresh.source, 'FinMind')
+})
+
+test('主來源空白時若交易所與歷史快取可核對，無須再次查詢一整年', async (t) => {
+  const calls = mockApi(t, (url) =>
+    url.hostname === 'api.finmindtrade.com'
+      ? { data: [] }
+      : { data: [exchangePrice('12/21', 100), exchangePrice('12/22', 101, 1)] }
+  )
+  const { rows, source } = await fetchHistory(listed, { ...today, previousRows: cachedYear() })
+  assert.equal(calls.length, 2)
+  assert.equal(source, 'TWSE + 歷史快取')
+  assert.equal(rows.length, 241)
+  assert.equal(rows.at(-1).close, 101)
+  assert.equal(rows.at(-2).volume, 2000)
+})
+
+test('補查月表遇交易日稀少的標的，每次最多查 15 個月', async (t) => {
+  const calls = mockApi(t, (url) => {
+    if (url.hostname === 'api.finmindtrade.com') return { data: [price(today.expectedDate, 100)] }
+    const date = url.searchParams.get('date')
+    const day = [Number(date.slice(0, 4)) - 1911, date.slice(4, 6), '22'].join('/')
+    return { data: [[day, '1000', '', 100, 100, 100, 100, '']] }
+  })
+  const { rows } = await fetchHistory(listed, today)
+  assert.equal(calls.length, 16)
+  assert.equal(rows.length, 15)
+  assert.equal(rows[0].date, '2025-10-22')
+})
+
+test('缺少重疊交易日或同日不同價不接歷史，遇空月停止補查', async (t) => {
+  let overlap
+  const calls = mockApi(t, (url) => {
+    if (url.hostname === 'api.finmindtrade.com') return { data: [price('2026-12-22', 100)] }
+    if (url.searchParams.get('date') !== '20261201') return { data: [] }
+    return { data: [exchangePrice('12/21', 99), ...(overlap ? [exchangePrice('12/22', overlap)] : [])] }
+  })
+  for (overlap of [null, 99, 100]) {
+    const { rows, source } = await fetchHistory(listed, today)
+    assert.equal(rows.length, overlap === 100 ? 2 : 1)
+    assert.equal(source, overlap === 100 ? 'FinMind + TWSE' : 'FinMind')
+    assert.equal(rows.at(-1).close, 100)
+  }
+  assert.equal(calls.filter((url) => url.hostname === 'www.twse.com.tw').length, 4)
+})
+
+test('補查上櫃歷史途中月表失敗，已取得的當日行情與前綴仍可使用', async (t) => {
+  const calls = mockApi(t, (url) => {
+    if (url.hostname === 'api.finmindtrade.com') return { data: [price('2026-12-22', 100)] }
+    if (url.searchParams.get('date') !== '2026/12/01') throw new Error('網路錯誤')
+    return { tables: [{ data: [exchangePrice('12/21', 99), exchangePrice('12/22', 100)] }] }
+  })
+  const { rows, source, warning } = await fetchHistory(otc, today)
+  assert.equal(source, 'FinMind + TPEx')
+  assert.equal(calls.length, 3)
+  assert.match(warning, /TPEx 連線失敗/)
+  assert.equal(rows.at(-1).close, 100)
+  assert.equal(rows[0].volume, 2000000)
+})
+
+test('取消補查月表時不回傳已取消工作中的部分行情', async (t) => {
+  const controller = new AbortController()
+  const calls = mockApi(t, (url, { signal }) => {
+    if (url.hostname === 'api.finmindtrade.com') return { data: [price(today.expectedDate, 100)] }
+    controller.abort()
+    signal.throwIfAborted()
+  })
+  await assert.rejects(fetchHistory(listed, { ...today, signal: controller.signal }), { name: 'AbortError' })
+  assert.equal(calls.length, 2)
+})
+
+test('各來源沒有重疊日則單獨保留最新備援，絕不跨月接上未核實的主來源', async (t) => {
+  mockApi(t, (url) => {
+    if (url.hostname === 'api.finmindtrade.com') return { data: [price('2026-11-30', 99)] }
+    return { data: [exchangePrice('12/01', 100, 1)] }
+  })
+  const { rows, source } = await fetchHistory(listed, { expectedDate: '2026-12-01' })
+  assert.equal(source, 'TWSE')
+  assert.deepEqual(rows.map((row) => row.date), ['2026-12-01'])
+})
+
+test('補新交易日及補歷史共用查過的月表，不比價的銜接日不自行推算', async (t) => {
+  const calls = mockApi(t, (url) => {
+    const dataset = url.searchParams.get('dataset')
+    if (dataset === 'TaiwanStockPrice') return { data: [price('2026-12-21', 99)] }
+    if (url.searchParams.get('date') !== '20261201') return { data: [] }
+    return {
+      data: [
+        exchangePrice('12/18', 100),
+        exchangePrice('12/21', 99, 'X0.00'),
+        exchangePrice('12/22', 101, 2)
+      ]
+    }
+  })
+  const { rows } = await fetchHistory(listed, today)
+  assert.deepEqual(rows.map((row) => row.close), [100, 99, 101])
+  assert.equal(rows[1].nonComparable, true)
+  assert.equal(rows[1].adjustedClose, null)
+  assert.equal(calls.filter((url) => url.searchParams.get('date') === '20261201').length, 1)
 })
 
 test('前一交易日的 FinMind 日線由 TWSE 補齊，股數與價差保留正確單位', async (t) => {
@@ -219,7 +377,7 @@ test('除息當日恰等於前一日收盤仍能核對公告，未除息的平�
       : { data: [{ date: '2026-12-22', before_price: 100, after_price: 97 }] }
   )
   const { rows } = await fetchHistory(listed, today)
-  assert.equal(calls.length, 2)
+  assert.equal(calls.filter((url) => url.hostname === 'api.finmindtrade.com').length, 2)
   assert.equal(rows[1].nonComparable, false)
   assert.equal(rows[1].spread, 0)
   assert.equal(rows[2].nonComparable, true)
@@ -236,7 +394,7 @@ test('分割日有非零價差也要取得分割參考價', async (t) => {
     return { data: [] }
   })
   const { rows } = await fetchHistory({ code: '0050', market: '上市' }, { expectedDate: '2025-06-18' })
-  assert.equal(calls.length, 3)
+  assert.equal(calls.filter((url) => url.hostname === 'api.finmindtrade.com').length, 3)
   assert.equal(rows[0].adjustedClose, 47.16)
   assert.equal(rows[1].spread, 0.41)
 })
@@ -305,7 +463,7 @@ test('暫時性錯誤只重試一次', async (t) => {
   )
   const { source } = await fetchHistory(listed, today)
   assert.equal(source, 'FinMind')
-  assert.equal(calls.length, 2)
+  assert.equal(calls.filter((url) => url.hostname === 'api.finmindtrade.com').length, 2)
 })
 
 test('本機遇 TPEx 跨域失敗才改用固定路徑', async (t) => {

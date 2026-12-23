@@ -102,6 +102,7 @@ function quoteWarning(record) {
 export function stockRow(info, favorite, record) {
   const a = record?.analysis
   const current = record?.status === 'current' && a
+  const hint = current && a.dataHint ? `<small class="row-hint">${escape(a.dataHint)}</small>` : ''
   const five = a?.ret5
   const score = canSignal(record)
     ? `<a class="score-txt" href="#temperature" aria-label="多空溫度 ${a.score} 分">${a.score} 分</a>`
@@ -111,7 +112,7 @@ export function stockRow(info, favorite, record) {
     <td class="row-price">${priceText(a)}</td>
     <td class="row-change">${a ? changeText(a) : '—'}</td>
     <td class="row-five"><span class="row-label">近 5 日</span><span class="num return-5d ${directionOf(five)}">${percent(five)}</span></td>
-    <td class="row-signal">${current ? signalTag(a) : quoteWarning(record)}</td>
+    <td class="row-signal">${current ? signalTag(a) : quoteWarning(record)}${hint}</td>
     <td class="row-temp"><span class="row-label">溫度</span>${score}</td>
     <td class="row-actions">${retry(info.code, record)}
       <button type="button" class="row-detail" data-open="${escape(info.code)}"

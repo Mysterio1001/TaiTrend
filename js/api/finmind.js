@@ -1,5 +1,6 @@
 import { request } from './request.js'
 import { applyAdjustments, normalizeRows, number } from './rows.js'
+import { supplementReferences } from './references.js'
 
 async function query(dataset, code, start, end, signal) {
   const params = new URLSearchParams({ dataset, data_id: code, start_date: start, end_date: end })
@@ -27,11 +28,11 @@ export async function prices(code, until, signal) {
   return normalizeRows(rows, { until })
 }
 
-export async function adjustPrices(code, rows, signal) {
+export async function adjustPrices(code, rows, signal, previousRows = [], market) {
   // 除權息當天收盤恰好等於前收時，FinMind 的 spread=0 和真正平盤無法區分。
   // 直接用一份結果表確認所有候選日，避免每個平盤各查詢一次。
   const candidates = rows.filter((row, i) => i && (row.nonComparable || row.spread === 0))
-  if (code === 'TAIEX' || !candidates.length) return ''
+  if (code === 'TAIEX' || !candidates.length) return { warning: '', references: '' }
   const start = candidates[0].date
   const end = candidates.at(-1).date
   const adjustments = []
@@ -50,8 +51,25 @@ export async function adjustPrices(code, rows, signal) {
   } catch (error) {
     // 事件來源異常時保留真實報價，未核實的事件由分析端切斷序列。
     signal?.throwIfAborted()
-    warning = '無法完整核對除權息或分割參考價。' + error.message
+    warning = '查詢除權息或分割資料時，' + error.message
   }
-  if (candidates.some((row) => row.nonComparable)) applyAdjustments(rows, adjustments)
-  return warning
+  if (!warning && !candidates.some((row) => row.nonComparable)) return { warning, references: '' }
+  const { references, error } = await supplementReferences({
+    code,
+    market,
+    rows,
+    previousRows,
+    adjustments,
+    failed: Boolean(warning),
+    signal
+  })
+  if (error) warning = [warning, '證交所除權息補查失敗。' + error].filter(Boolean).join('。')
+  if (warning && references) warning += '。已從其他來源補上可核對的參考價，詳見個股分析'
+  if (candidates.some((row) => row.nonComparable)) {
+    applyAdjustments(rows, adjustments)
+    for (const row of candidates) {
+      if (row.nonComparable && !row.adjustedClose && warning) row.adjustmentPending = true
+    }
+  }
+  return { warning, references }
 }

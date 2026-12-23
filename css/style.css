@@ -209,6 +209,7 @@ button{cursor:pointer}
 .row-label{display:none}
 .row-temp .score-txt{font-size:14px;font-weight:700}
 .row-signal .tag{white-space:normal}
+.row-hint{display:block;margin-top:3px;font-size:12px;color:var(--muted)}
 .row-actions button{font-size:13px;font-weight:700;padding:7px 10px;border-radius:10px;white-space:nowrap}
 .row-detail{background:var(--card);color:var(--accent);border:1px solid var(--accent)}
 .row-detail:hover{background:var(--accent);color:var(--accent-ink)}
