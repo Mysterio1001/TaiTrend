@@ -184,6 +184,31 @@ test('圖表只畫最後一段可比價格，單筆或缺值不連線，未滿�
   assert.match(chart(current.analysis), /MA60/)
 })
 
+test('走勢圖與圖例依收盤價和均線天數固定配色，卡片小圖仍依當日漲跌顯色', () => {
+  const data = Array.from({ length: 260 }, (_, i) => ({
+    date: new Date(Date.UTC(2025, 0, i + 1)).toISOString().slice(0, 10),
+    close: 100 + i / 100,
+    volume: 100
+  }))
+  for (const mode of ['shortTerm', 'swing', 'longTerm']) {
+    const a = analyze(info.code, data, info, mode)
+    for (const [change, direction, priceBasis] of [
+      [1, 'up', '收盤價'],
+      [-1, 'down', '還原收盤價'],
+      [0, 'flat', '收盤價']
+    ]) {
+      const analysis = { ...a, change, priceBasis }
+      const html = chart(analysis)
+      for (const label of [priceBasis, ...a.strategy.ma.map((n) => 'MA' + n)]) {
+        const color = `var(--chart-${label === priceBasis ? 'price' : label.toLowerCase()})`
+        assert.ok(html.includes(`stroke="${color}"`), label)
+        assert.ok(html.includes(`background:${color}"></i>${label}</span>`), label)
+      }
+      assert.ok(chart(analysis, true).includes(`stroke="var(--${direction})"`))
+    }
+  }
+})
+
 test('搜尋清單外合法代號可查詢，外部名稱、狀態及查詢字串只呈現文字', () => {
   assert.match(noMatches('00991a'), /data-open="00991A"/)
   assert.doesNotMatch(noMatches('台積電'), /data-open/)

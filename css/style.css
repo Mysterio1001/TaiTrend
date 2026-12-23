@@ -2,6 +2,8 @@
   --bg:#eef2f6; --card:#ffffff; --card2:#f6f9fc; --ink:#13202f; --muted:#5d6f82;
   --line:#dbe4ee; --accent:#0b6bcb; --accent-ink:#ffffff;
   --up:#d92d20; --up-bg:#fdeceb; --down:#07875a; --down-bg:#e6f5ee;
+  --chart-price:#d52b3e; --chart-ma60:#096bd8; --chart-ma120:#ae8200; --chart-ma240:#009452;
+  --chart-ma5:var(--chart-ma60); --chart-ma10:var(--chart-ma120); --chart-ma20:var(--chart-ma240);
   --warn:#b54708; --warn-bg:#fff3e2; --flat:#5d6f82; --flat-bg:#edf1f6;
   --hero1:#0d2b4c; --hero2:#0b6bcb; --shadow:0 10px 28px rgba(13,43,76,.10);
   --hero-bg:linear-gradient(90deg,var(--hero1),var(--hero2));
@@ -14,6 +16,7 @@
     --line:#223650; --accent:#3d9bff; --up:#ff6b5e; --up-bg:#3a1d1a;
     --down:#2fd08c; --down-bg:#123327; --warn:#ffb25e; --warn-bg:#3a2a14;
     --flat:#93a7bc; --flat-bg:#1a2a40; --hero1:#081426; --hero2:#0d3f73;
+    --chart-price:#ff6469; --chart-ma60:#4da6ff; --chart-ma120:#ffdb3d; --chart-ma240:#40ed91;
     --shadow:0 10px 28px rgba(0,0,0,.35);
   }
 }
@@ -281,8 +284,16 @@ button{cursor:pointer}
 .close-btn{margin-left:auto;flex:none;width:42px;height:42px;border-radius:12px;
   border:1.5px solid var(--line);background:var(--card2);color:var(--ink);font-size:19px}
 .chart{width:100%;height:auto;display:block;margin:14px 0 4px}
-.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:12px}
-.legend i{display:inline-block;width:16px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+.chart polyline{stroke-linejoin:round}
+.chart polyline:first-of-type{stroke-width:3}
+.legend{display:flex;gap:8px 16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:24px;height:3px;border-radius:2px}
+.legend i.dashed{mask:linear-gradient(to right,#000 10px,transparent 10px 14px,#000 14px)}
+@media(max-width:520px){
+  .legend{display:grid;grid-template-columns:repeat(3,max-content)}
+  .legend span:first-of-type{grid-column:span 2}
+}
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:12px 0}
 .stat{background:var(--card2);border:1px solid var(--line);border-radius:13px;padding:11px 13px}
 .stat .k{font-size:12.5px;color:var(--muted)}

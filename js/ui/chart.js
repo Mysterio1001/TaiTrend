@@ -30,15 +30,18 @@ export function chart(analysis, compact = false, interval = 'day') {
   const indices = interval === 'day' ? null : periodEnds(rows.slice(-days), interval)
   const length = indices?.length ?? days
   const sample = (values) => (indices ? indices.map((i) => values[i]) : values)
-  const color = change > 0 ? 'var(--up)' : change < 0 ? 'var(--down)' : 'var(--flat)'
-  const series = [{ label: priceBasis, color, values: sample(prices) }]
+  // 卡片小圖表示當日漲跌，完整圖則按線的意義固定顏色，切換週期時也不變色。
+  const sparkColor = change > 0 ? 'var(--up)' : change < 0 ? 'var(--down)' : 'var(--flat)'
+  const series = [
+    { label: priceBasis, color: compact ? sparkColor : 'var(--chart-price)', values: sample(prices) }
+  ]
   if (!compact) {
-    const colors = ['var(--accent)', '#d88e00', '#9b73e6']
-    for (const [index, n] of analysis.strategy.ma.entries()) {
+    for (const n of analysis.strategy.ma) {
       if (history.length < n) continue
       series.push({
         label: 'MA' + n,
-        color: colors[index],
+        color: `var(--chart-ma${n})`,
+        dashed: n === 20 || n === 240,
         values: sample(maSeries(history, n).slice(-days))
       })
     }
@@ -57,8 +60,9 @@ export function chart(analysis, compact = false, interval = 'day') {
         return `<circle cx="${x(length - 1)}" cy="${y(line.values.at(-1))}" r="3" fill="${line.color}"/>`
       }
       const path = points.join(' ')
-      const area = compact ? `<polygon class="area" fill="${color}" points="4,52 ${path} 296,52"/>` : ''
-      return `${area}<polyline points="${path}" stroke="${line.color}" stroke-width="2.5" fill="none"/>`
+      const area = compact ? `<polygon class="area" fill="${sparkColor}" points="4,52 ${path} 296,52"/>` : ''
+      const dash = line.dashed ? ' stroke-dasharray="10 4"' : ''
+      return `${area}<polyline points="${path}" stroke="${line.color}"${dash} stroke-width="2.5" fill="none"/>`
     })
     .join('')
   if (compact) {
@@ -73,7 +77,10 @@ export function chart(analysis, compact = false, interval = 'day') {
     )
     .join('')
   const legend = series
-    .map((line) => `<span><i style="background:${line.color}"></i>${escape(line.label)}</span>`)
+    .map(({ color, dashed, label }) => {
+      const key = `<i${dashed ? ' class="dashed"' : ''} style="background:${color}"></i>`
+      return `<span>${key}${escape(label)}</span>`
+    })
     .join('')
   const control = selectable
     ? `<div class="chart-control">
