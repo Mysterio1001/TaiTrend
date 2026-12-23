@@ -36,18 +36,34 @@ function priceRow(a) {
   return `<div class="price-row">${priceText(a)}${changeText(a)}</div>`
 }
 
+function temperature(score, detail) {
+  const meter = `<span class="meter" aria-hidden="true"><i style="width:${score}%"></i></span>`
+  if (detail) return `${meter}<span class="score-txt">多空溫度 ${score} 分</span>`
+  return `<div class="card-temperature">
+    ${meter}
+    <a class="score-txt" href="#temperature" aria-label="多空溫度 ${score} 分，查看新手小辭典">
+      多空溫度 <strong>${score}</strong> 分
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 20 20" fill="none"
+        stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+        <circle cx="10" cy="10" r="8.5"/>
+        <path d="M7.5 7.2c.3-3.3 5.7-3.1 5.3.3-.2 1.8-2.8 1.8-2.8 4"/>
+        <circle cx="10" cy="14.5" r="1" stroke="none" fill="currentColor"/>
+      </svg>
+    </a>
+  </div>`
+}
+
 function verdict(record, expectedDate, detail = false) {
   const a = record?.analysis
   if (record?.status !== 'current' || !a) {
     return `<p class="plain">${unavailable(record, expectedDate)}</p>`
   }
-  const score = canSignal(record)
-    ? `
-    <span class="trend ${escape(a.trendKey)}">${escape(a.trend)}</span>
-    <span class="meter" aria-hidden="true"><i style="width:${Number(a.score)}%"></i></span>
-    ${detail ? `<span class="score-txt">多空溫度 ${a.score} 分</span>` : `<a class="score-txt" href="#temperature">多空溫度 ${a.score} 分</a>`}`
-    : ''
-  return `<div class="verdict">${signalTag(a)}${score}</div><p class="plain">${escape(a.plain)}</p>`
+  let content = signalTag(a)
+  if (canSignal(record)) {
+    content += `<span class="trend ${escape(a.trendKey)}">${escape(a.trend)}</span>`
+    content += temperature(Number(a.score), detail)
+  }
+  return `<div class="verdict">${content}</div><p class="plain">${escape(a.plain)}</p>`
 }
 
 function stats(a, detail = false) {

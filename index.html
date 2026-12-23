@@ -8,6 +8,7 @@
 <link rel="apple-touch-icon" href="assets/logo.jpg">
 <title>TaiTrend</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<script src="js/ui/theme.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
@@ -15,7 +16,18 @@
 
 <header class="hero hero-brand">
   <div class="wrap">
-    <h1><img class="brand-logo" src="assets/logo.jpg" alt="TaiTrend 標誌" width="56" height="56"><span class="brand-name"><span class="tai-gold">Tai</span><span class="trend-red">Trend</span></span></h1>
+    <div class="brand-row">
+      <h1><img class="brand-logo" src="assets/logo.jpg" alt="TaiTrend 標誌" width="56" height="56"><span class="brand-name"><span class="tai-gold">Tai</span><span class="trend-red">Trend</span></span></h1>
+      <button id="theme-toggle" type="button" aria-label="切換深淺色模式">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path class="theme-moon" d="M21 12.8A9 9 0 0 1 11.2 3 9 9 0 1 0 21 12.8Z"/>
+          <g class="theme-sun">
+            <circle cx="12" cy="12" r="4.5"/>
+            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>
+          </g>
+        </svg>
+      </button>
+    </div>
     <p class="hero-question">今天台股怎麼看？</p>
   </div>
 </header>
@@ -160,8 +172,7 @@
     </div>
     <div class="developer">
       <div class="dev-studio">交給我科技工作室</div>
-      <div class="dev-en">Handle by Me Tech Studio</div>
-      <div class="dev-en">2026</div>
+      <div class="dev-en">Handle by Me Tech Studio 2026</div>
       <div>聯繫方式</div>
       <div><a href="mailto:contact@handlebyme.com">contact@handlebyme.com</a></div>
     </div>

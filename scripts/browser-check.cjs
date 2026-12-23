@@ -155,6 +155,16 @@ async function checkSignalGuideAndSticky(page) {
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 812 })
     await page.evaluate(() => window.scrollTo(0, 0))
+    const aligned = await page.locator('.hero-brand .wrap').evaluate((wrap) => {
+      const title = wrap.querySelector('h1').getBoundingClientRect()
+      const button = wrap.querySelector('#theme-toggle').getBoundingClientRect()
+      const right = wrap.getBoundingClientRect().right - parseFloat(getComputedStyle(wrap).paddingRight)
+      return (
+        Math.abs(button.right - right) < 1 &&
+        Math.abs(button.y + button.height / 2 - title.y - title.height / 2) < 1
+      )
+    })
+    assert.ok(aligned, `${width}px 主題按鈕應在主標題同列最右側`)
     const mode = page.locator('#mode-tabs')
     await page.evaluate(() => window.scrollTo(0, 260))
     const rect = await mode.boundingBox()
@@ -236,6 +246,33 @@ async function checkPages(page) {
   console.log('✓ 全部股票前兩頁各 12 檔，切頁文案精簡，辭典與卡片不被模式列遮住')
 }
 
+async function checkCardTemperature(page) {
+  const positions = await page.locator('#grid .card .verdict').evaluateAll((groups) =>
+    groups.map((group) => {
+      const rect = (selector) => group.querySelector(selector).getBoundingClientRect()
+      const center = (box) => box.y + box.height / 2
+      const meter = rect('.meter')
+      const score = rect('a.score-txt[href="#temperature"]')
+      return {
+        below: Math.min(meter.top, score.top) > Math.max(rect('.tag').bottom, rect('.trend').bottom),
+        aligned: meter.right < score.left && Math.abs(center(meter) - center(score)) < 1,
+        right:
+          Math.abs(group.getBoundingClientRect().right - score.right) < 1 && group.scrollWidth <= group.clientWidth
+      }
+    })
+  )
+  assert.equal(positions.length, 3)
+  for (const { below, aligned, right } of positions) {
+    assert.ok(below && aligned && right, '溫度條與分數標籤應在訊號下方同一列，標籤靠右且不溢出')
+  }
+  const studio = page.locator('footer .dev-en')
+  assert.equal(await studio.innerText(), 'Handle by Me Tech Studio 2026')
+  assert.ok(
+    await studio.evaluate((el) => el.clientHeight <= parseFloat(getComputedStyle(el).lineHeight) + 1),
+    '工作室英文名稱與年份應在同一行'
+  )
+}
+
 async function checkStockViews(browser, url) {
   const { context, page, api, errors } = await createSession(browser, url)
   await page.clock.setFixedTime(frozenTime)
@@ -250,6 +287,7 @@ async function checkStockViews(browser, url) {
   assert.equal(await stock.locator('.data-meta').count(), 0)
   assert.equal(await color(price), await color(stock.locator('.chg.up')))
   await page.locator('#grid .card .price').nth(2).waitFor()
+  await checkCardTemperature(page)
   const before = api.calls.slice()
   await view('list').click()
   assert.equal(await view('list').getAttribute('aria-pressed'), 'true')
@@ -270,6 +308,10 @@ async function checkStockViews(browser, url) {
   await page.keyboard.press('Escape')
   await view('card').click()
   assert.equal(await stock.locator('.data-meta').count(), 0)
+  await checkCardTemperature(page)
+  await stock.locator('a.score-txt').click()
+  assert.ok(await page.locator('#temperature').evaluate((el) => el.open), '點擊分數標籤應展開新手小辭典')
+  console.log('✓ 桌機與手機的卡片溫度標籤在第二行靠右，可展開辭典，頁尾工作室名稱與年份同一行')
   assert.deepEqual(api.calls, before)
   api.price = 99
   await page.locator('#refresh-btn').click()
@@ -620,7 +662,10 @@ async function run(browser, url) {
 
   await page.setViewportSize({ width: 375, height: 812 })
   await checkWidth(page, 'html')
-  const lightBackground = await page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor)
+  const toggle = page.locator('#theme-toggle')
+  const background = () => page.locator('body').evaluate((el) => getComputedStyle(el).backgroundColor)
+  const lightBackground = await background()
+  assert.equal(await toggle.getAttribute('aria-label'), '切換至深色模式')
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.waitForFunction(
     (light) => getComputedStyle(document.body).backgroundColor !== light,
@@ -636,12 +681,23 @@ async function run(browser, url) {
     return sum(style.backgroundColor) < sum(style.color)
   })
   assert.equal(dark, true, '深色模式的背景應暗於字色')
+  const darkBackground = await background()
+  assert.equal(await toggle.getAttribute('aria-label'), '切換至淺色模式')
   await result.click()
   await price(sheet, '103.00')
   await checkWidth(page, '#sheet')
   await checkWidth(page, 'html')
   await close()
   await checkPages(page)
+  await toggle.click()
+  assert.equal(await background(), lightBackground, '手動切換應立即覆蓋系統深色設定')
+  assert.equal(await toggle.getAttribute('aria-label'), '切換至深色模式')
+  await page.reload()
+  assert.equal(await background(), lightBackground, '重載後應保留手動選擇的淺色模式')
+  await toggle.press('Enter')
+  assert.equal(await background(), darkBackground, '鍵盤操作應能切回深色模式')
+  assert.equal(await toggle.getAttribute('aria-label'), '切換至淺色模式')
+  console.log('✓ 桌機與手機主題按鈕靠右，預設跟隨系統，手動切換立即生效且重載後保留')
   assert.deepEqual(errors, [], '頁面不應有未處理例外')
   await context.close()
   console.log('✓ 手機寬度 375px 支援深色模式，頁面與詳情無水平溢出')
