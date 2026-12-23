@@ -60,6 +60,25 @@ export function normalizeRows(input, { until } = {}) {
   return rows.slice(-HISTORY_LENGTH)
 }
 
+// 檢查已清理的最新日線。歷史不滿年線的新股仍可有完整收盤。
+export function latestIssue(code, rows) {
+  const last = rows.at(-1)
+  if (!last) return '未取得有效日線'
+  if (!last.volume) return '當日成交量為零，尚無法確認收盤行情'
+  if (code !== 'TAIEX' && last.open === null) return '當日價格欄位不完整'
+  if (last.spread !== null && last.close - last.spread <= 0) return '當日漲跌與收盤價不符'
+  if (last.nonComparable) {
+    // 只有已核對前收及除權息或分割參考價時，才允許實際漲跌和前後收盤之差不同。
+    const before = rows.at(-2)
+    const verified =
+      code !== 'TAIEX' && last.adjustedClose > 0 && before?.adjustedClose > 0 &&
+      last.spread !== null &&
+      Math.abs(last.close * before.adjustedClose / last.adjustedClose - (last.close - last.spread)) <= 0.0001
+    if (!verified) return code === 'TAIEX' ? '指數漲跌與前收不符' : '當日漲跌與前收或除權息參考價尚未核對'
+  }
+  return ''
+}
+
 // 僅接受與前一有效收盤價吻合的官方除權息／分割事件，倒序累乘換算至最新價格基準。
 // 未確認的斷點保留 null，分析端不會跨越該日計算報酬率。
 export function applyAdjustments(rows, events) {

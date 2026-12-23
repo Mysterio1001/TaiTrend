@@ -12,9 +12,48 @@ import {
 
 const priority = { exit: 0, entry: 1, weak: 2 }
 
+// 同一來源的錯誤只說明一次，並指出哪些標的受影響。
+export function quoteNotice(scope, records) {
+  const groups = new Map()
+  for (const code of scope) {
+    const record = records[code]
+    const message = record?.status === 'unconfirmed'
+      ? record.pendingReason || '收盤資料尚未核實，暫停評分與訊號'
+      : record?.error || record?.warning
+    if (!message) continue
+    if (!groups.has(message)) groups.set(message, [])
+    groups.get(message).push(code === 'TAIEX' ? '大盤' : code)
+  }
+  const lines = []
+  for (const [message, codes] of groups) {
+    const label = codes.slice(0, 3).join('、') + (codes.length > 3 ? ` 等 ${codes.length} 檔` : '')
+    lines.push(`${label}｜${message.replace(/。$/, '')}。`)
+    if (lines.length === 3) break
+  }
+  if (scope.some((code) => records[code]?.persisted === false))
+    lines.push('瀏覽器無法寫入行情快取，本次資料僅保留在記憶體。')
+  return { body: lines.join(' '), retry: groups.size > 0 }
+}
+
+export function refreshResult(records) {
+  const groups = new Map()
+  for (const record of records) {
+    let label
+    if (record.status === 'current') {
+      if (record.warning) label = '已取得收盤價，部分資料待補查'
+      else label = record.unchanged ? '資料未變' : '取得新資料'
+    } else if (record.status === 'pending') label = '待公布'
+    else if (record.status === 'error') label = '更新失敗'
+    else if (record.status === 'stale') label = '資料過期'
+    else label = '資料待確認'
+    groups.set(label, (groups.get(label) || 0) + 1)
+  }
+  return [...groups].map(([label, count]) => `${count} 檔${label}`).join('、')
+}
+
 // 總覽、通知與未列入檔數使用相同的篩選結果，每檔只屬於一個類別。
 export function summarize({ favorites, records }) {
-  const omitted = { 待載入: 0, 待公布: 0, 資料不足: 0, 僅顯示指標: 0, 過期: 0, 更新失敗: 0 }
+  const omitted = { 待載入: 0, 待公布: 0, 待確認: 0, 資料不足: 0, 僅顯示指標: 0, 過期: 0, 更新失敗: 0 }
   const alerts = []
   let count = 0,
     up = 0,
@@ -31,6 +70,9 @@ export function summarize({ favorites, records }) {
           break
         case 'pending':
           omitted.待公布++
+          break
+        case 'unconfirmed':
+          omitted.待確認++
           break
         case 'stale':
           omitted.過期++

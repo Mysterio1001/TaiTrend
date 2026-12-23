@@ -4,6 +4,7 @@ import { createMarket, updateSummary } from './services/market.js'
 import { createResearch } from './services/research.js'
 import { loadCalendar, marketSession } from './services/tradingCalendar.js'
 import { render } from './ui/index.js'
+import { quoteNotice, refreshResult } from './ui/overview.js'
 
 const byId = (id) => document.getElementById(id)
 
@@ -13,11 +14,11 @@ async function localData(file) {
   return response.json()
 }
 
-function toast(title, message, warn = false, signal = false) {
+function toast(title, message, warn = false, signalCode = '') {
   const container = byId('toasts')
   const el = document.createElement('div')
   el.className = warn ? 'toast warn' : 'toast'
-  if (signal) el.classList.add('signal-toast')
+  if (signalCode) el.dataset.signalCode = signalCode
   el.innerHTML = '<button type="button" aria-label="關閉通知">✕</button><b></b><span></span>'
   el.querySelector('b').textContent = title
   el.querySelector('span').textContent = message
@@ -29,7 +30,7 @@ function toast(title, message, warn = false, signal = false) {
 
 function showStatus(state, scope, dismissed) {
   const records = scope.map((code) => state.records[code])
-  const { status, tone, failed } = updateSummary(records, state.session)
+  const { status, tone, failed, unconfirmed, warnings } = updateSummary(records, state.session)
   const el = byId('data-status')
   const dot = document.createElement('span')
   dot.className = 'dot ' + tone
@@ -38,18 +39,18 @@ function showStatus(state, scope, dismissed) {
     (state.session.verified ? '預期交易日 ' : '推估交易日 ') +
     state.session.expectedDate +
     ' · 台北時間 · 日線資料'
-  const problems = records.filter((r) => r?.error || r?.warning)
-  const warnings = [...new Set(problems.map((r) => r.error || r.warning))]
-  if (records.some((r) => r?.persisted === false))
-    warnings.push('瀏覽器無法寫入行情快取，本次資料僅保留在記憶體。')
-  const title = failed ? `${failed} 檔更新失敗` : '資料來源提醒'
-  const body = warnings.slice(0, 3).join('。')
+  const { body, retry } = quoteNotice(scope, state.records)
+  const title = [
+    failed && `${failed} 檔更新失敗`,
+    unconfirmed && `${unconfirmed} 檔資料待確認`,
+    warnings && `${warnings} 檔待補查`
+  ].filter(Boolean).join('、') || '資料來源提醒'
   const key = title + body
   byId('api-alert-title').textContent = title
   byId('api-alert-body').textContent = body
   byId('api-alert').hidden = !body || dismissed === key
   byId('api-alert').dataset.key = key
-  byId('api-retry-btn').hidden = !problems.length
+  byId('api-retry-btn').hidden = !retry
 }
 
 async function start() {
@@ -96,7 +97,7 @@ async function start() {
         a.info.name + ' ' + a.code + ' · ' + a.strategy.name + ' · ' + a.date,
         a.signal + '。' + a.plain,
         a.signalKey !== 'entry',
-        true
+        a.code
       )
     }
   })
@@ -112,12 +113,15 @@ async function start() {
       current.expectedDate
     )
     render(state, current)
+    for (const toast of byId('toasts').querySelectorAll('[data-signal-code]')) {
+      if (state.records[toast.dataset.signalCode]?.status !== 'current') toast.remove()
+    }
     showStatus(state, activeSymbols(state, current), dismissed)
   }
 
   function switchMode(mode) {
     if (!market.setMode(mode)) return
-    for (const el of byId('toasts').querySelectorAll('.signal-toast')) el.remove()
+    for (const el of byId('toasts').querySelectorAll('[data-signal-code]')) el.remove()
     if (!cache.saveMode(mode)) toast('已切換投資模式', '瀏覽器無法儲存偏好，本次選擇只在此頁有效。', true)
     paint()
   }
@@ -129,7 +133,7 @@ async function start() {
     const targets = retry
       ? scope.filter((code) => {
           const r = state.records[code]
-          return r?.error || r?.warning || r?.status === 'pending' || r?.status === 'stale'
+          return r?.error || r?.warning || ['pending', 'unconfirmed', 'stale'].includes(r?.status)
         })
       : scope
     const jobs = targets.map((code) => market.request(code, { force: force || retry }))
@@ -141,22 +145,7 @@ async function start() {
     dismissed = ''
     const records = (await refresh({ force: !retry, retry })).filter(Boolean)
     if (records.length === 0) return
-    const current = records.filter((r) => r.status === 'current')
-    const same = current.filter((r) => r.unchanged).length
-    const failed = records.filter((r) => r.status === 'error').length
-    const other = records.length - current.length - failed
-    toast(
-      '查詢結果',
-      [
-        current.length > same && `${current.length - same} 檔取得新資料`,
-        same && `${same} 檔資料未變`,
-        other && `${other} 檔待確認`,
-        failed && `${failed} 檔失敗`
-      ]
-        .filter(Boolean)
-        .join('、'),
-      failed > 0
-    )
+    toast('查詢結果', refreshResult(records), records.some((r) => r.status !== 'current' || r.warning))
   }
 
   function selectStock(code, trigger) {

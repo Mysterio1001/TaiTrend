@@ -204,8 +204,11 @@ export function sheetContent(code, record, expectedDate, { research, isETF, char
   const a = record?.analysis
   const long = a?.mode === 'longTerm'
   const supplement = researchSection(research, isETF)
+  const warning = record?.status === 'current' && record.warning
+    ? `<p class="quote-warning">${escape(record.warning)}</p>`
+    : ''
   const status = `<p class="desc">${metadata(record)}</p>${priceRow(a)}
-    ${verdict(record, expectedDate, true)}${retry(code, record)}`
+    ${warning}${verdict(record, expectedDate, true)}${retry(code, record)}`
   if (!a) return status + supplement
   const decisions = canSignal(record)
     ? `

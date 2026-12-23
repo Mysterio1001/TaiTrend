@@ -1,0 +1,13 @@
+{
+  "name": "taitrend-tpex",
+  "main": "tpex.js",
+  "compatibility_date": "2025-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "https://taitrend.handlebyme.com/api/tpex*",
+      "zone_name": "handlebyme.com"
+    }
+  ]
+}

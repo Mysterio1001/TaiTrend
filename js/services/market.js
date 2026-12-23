@@ -1,4 +1,5 @@
 import { fetchHistory, normalizeRows } from '../api/index.js'
+import { HISTORY_LENGTH, latestIssue } from '../api/rows.js'
 import { analyze } from '../analysis/index.js'
 import { strategies } from '../analysis/strategies.js'
 
@@ -14,8 +15,23 @@ export function freshness(date, session) {
 export function shouldCheck(record, session, now) {
   if (!record || record.expectedDate !== session.expectedDate) return true
   if (record.status === 'current') return now - record.fetchedAt >= (record.warning ? 30 * MINUTE : TTL)
-  const interval = record.status === 'pending' ? 10 * MINUTE : 30 * MINUTE
+  const interval = ['pending', 'unconfirmed'].includes(record.status) ? 10 * MINUTE : 30 * MINUTE
   return !record.checkedAt || now - record.checkedAt >= interval
+}
+
+// 只缺開頭的舊資料時，較短週期仍可使用。已知交易日中途消失或失去比價依據時，暫停訊號。
+function historyChange(previous, rows) {
+  if (!previous?.length) return ''
+  const byDate = new Map(rows.map((row) => [row.date, row]))
+  const first = rows[0].date
+  for (const old of previous) {
+    if (old.date < first) continue
+    const next = byDate.get(old.date)
+    if (!next || (old.volume > 0 && next.volume === 0)) return 'gap'
+    if (next.nonComparable && !next.adjustedClose && (!old.nonComparable || old.adjustedClose)) return 'gap'
+  }
+  // 滿 720 筆時允許歷史視窗隨新收盤自然向前移動。
+  return rows.length < HISTORY_LENGTH && first > previous[0].date ? 'shorter' : ''
 }
 
 // 同一個股票與交易日共用進行中的請求。跨交易日則作廢舊工作，包括還在排隊的項目。
@@ -52,10 +68,15 @@ export function createMarket({
     if (state.records[code]) return
     const saved = cache.quote(code, now())
     const session = state.session
-    if (!saved || saved.rows.at(-1).date > session.expectedDate) return
+    if (!saved || saved.rows.at(-1).date > session.expectedDate || latestIssue(code, saved.rows)) return
     const { source, fetchedAt, rows, warning } = saved
+    if (saved.uncheckedIndex) {
+      // 舊版大盤未經官方核對，僅供歷史銜接，不能在驗證失敗時顯示成已核對的價格。
+      state.records[code] = { status: 'cached', retainedRows: rows, expectedDate: session.expectedDate }
+      return
+    }
     const analysis = analyze(code, rows, info(code), state.mode)
-    const status = freshness(analysis.date, session)
+    const usable = !saved.needsRefresh && freshness(analysis.date, session) === 'current'
     state.records[code] = {
       analysis,
       source,
@@ -63,7 +84,7 @@ export function createMarket({
       warning,
       expectedDate: session.expectedDate,
       fromCache: true,
-      status: !saved.needsRefresh && status === 'current' && now() - fetchedAt < TTL ? 'current' : 'cached'
+      status: usable && now() - fetchedAt < (warning ? 30 * MINUTE : TTL) ? 'current' : 'cached'
     }
   }
 
@@ -81,9 +102,12 @@ export function createMarket({
     for (const job of jobs.values()) job.controller.abort()
     jobs.clear()
     for (const record of Object.values(state.records)) {
-      record.status = record.analysis ? freshness(record.analysis.date, session) : 'stale'
+      // 日曆更正不能把先前未核對的行情重新標成「已更新」。
+      const status = record.analysis ? freshness(record.analysis.date, session) : 'stale'
+      record.status = status === 'current' ? 'cached' : status
       record.checkedAt = null
       record.error = ''
+      record.pendingReason = ''
     }
     return true
   }
@@ -111,36 +135,61 @@ export function createMarket({
   async function run(job) {
     const { code, expectedDate, controller } = job
     const previous = state.records[code]
+    function unconfirmed(reason) {
+      cache.markFailed(code, previous.fetchedAt)
+      state.records[code] = {
+        ...previous,
+        expectedDate,
+        status: 'unconfirmed',
+        checkedAt: now(),
+        pendingReason: reason
+      }
+    }
     try {
       const old = previous.analysis
+      const previousRows = previous.retainedRows || old?.rows
       const result = await history(info(code), {
         expectedDate,
+        previousDate: state.session.previousDate,
         signal: controller.signal,
-        previousRows: old?.rows
+        previousRows
       })
       synchronize()
       if (jobs.get(code) !== job) return
       const rows = normalizeRows(result.rows, { until: expectedDate })
+      if (result.pendingReason) return unconfirmed(result.pendingReason)
+      if (rows.at(-1)?.date !== expectedDate && result.rows?.some((row) => row?.date === expectedDate))
+        return unconfirmed('當日價格或成交量欄位不完整')
       if (!rows.length) throw new Error('未取得有效日線')
       if (old && rows.at(-1).date < old.date) throw new Error('來源行情早於既有資料，已保留較新的行情')
-      // 跨日備援有完整波段資料時仍應顯示新收盤，中長期會自行檢查年線是否足夠。
-      const required = old?.date === rows.at(-1).date ? strategies.longTerm.minDays : strategies.swing.minDays
-      if (old && rows.length < Math.min(required, old.rows.length)) {
-        throw new Error('來源回傳的歷史資料不完整，已保留原行情')
+      const issue = latestIssue(code, rows)
+      if (issue) return unconfirmed(issue)
+      const date = rows.at(-1).date
+      const status = freshness(date, state.session)
+      // 當日尚未公布時，不以備援回傳的昨日價格覆蓋已核對的前收。
+      if (status !== 'current' && old?.date === date) {
+        state.records[code] = { ...previous, status, checkedAt: now(), warning: result.warning || '' }
+        return
       }
+      const change = historyChange(old && previousRows, rows)
+      if (change === 'gap') return unconfirmed('歷史行情中斷或價格基準尚未核對')
+      const shorter = change === 'shorter'
+      if (shorter && (date <= previousRows.at(-1).date || rows.length < strategies.swing.minDays))
+        return unconfirmed('歷史行情尚未補齊')
       const analysis = analyze(code, rows, info(code), state.mode)
-      if (
-        old?.date === analysis.date &&
-        result.warning &&
-        ((old.ready && !analysis.ready) ||
-          analysis.comparableCount < Math.min(old.comparableCount, strategies.longTerm.minDays))
-      ) {
-        throw new Error(result.warning + '。已保留上次驗證的資料')
-      }
-      const status = freshness(analysis.date, state.session)
+      if (analysis.discontinuity && analysis.comparableCount === 1)
+        return unconfirmed('最新兩筆收盤價尚無法核對')
+      if (old && analysis.comparableCount < Math.min(old.comparableCount, rows.length))
+        return unconfirmed('可比較的歷史行情減少，價格基準尚未核對')
+      // 跨日備援足以做波段時仍可顯示新收盤，但不得取代已核對的長歷史。
+      const warning = [result.warning, shorter && '部分歷史行情尚未補齊，已保留原有歷史資料'].filter(Boolean).join('。')
       const fetchedAt = now()
-      const data = { rows, source: result.source, fetchedAt, warning: result.warning }
-      const persisted = cache.saveQuote(code, data)
+      let persisted
+      if (!shorter && status === 'current') {
+        persisted = cache.saveQuote(code, {
+          rows, source: result.source, fetchedAt, warning, indexVerified: code === 'TAIEX'
+        })
+      }
       const unchanged = old?.date === analysis.date && JSON.stringify(old.rows) === JSON.stringify(rows)
       state.records[code] = {
         status,
@@ -151,7 +200,8 @@ export function createMarket({
         checkedAt: fetchedAt,
         unchanged,
         persisted,
-        warning: result.warning || ''
+        warning,
+        ...(shorter ? { retainedRows: previousRows } : {})
       }
       if (
         status === 'current' &&
@@ -213,7 +263,7 @@ export function createMarket({
       job.resolve = resolve
     })
     jobs.set(code, job)
-    state.records[code] = { ...previous, expectedDate, status: 'loading', error: '', warning: '' }
+    state.records[code] = { ...previous, expectedDate, status: 'loading', error: '', warning: '', pendingReason: '' }
     if (priority) queue.unshift(job)
     else queue.push(job)
     drain()
@@ -228,6 +278,8 @@ export function updateSummary(records, session) {
   const count = (status) => records.filter((record) => record?.status === status).length
   const failed = count('error')
   const waiting = count('pending')
+  const unconfirmed = count('unconfirmed')
+  const warnings = records.filter((record) => record?.status === 'current' && record.warning).length
   const stale = count('stale')
   const current = count('current')
   const loading = count('loading')
@@ -251,14 +303,20 @@ export function updateSummary(records, session) {
     status = failed === total ? '行情更新失敗' : '部分行情更新失敗'
     if (records.some((record) => record.status === 'error' && record.analysis)) status += '，保留上次資料'
     tone = 'error'
+  } else if (unconfirmed) {
+    status = unconfirmed === total ? '收盤資料待確認' : '部分收盤資料待確認'
+    tone = 'pending'
   } else if (waiting || stale) {
     status = waiting ? '等待盤後資料發布' : '部分行情未達預期交易日'
     tone = 'pending'
   } else if (current !== total) {
     status = '快取待確認'
     tone = 'pending'
+  } else if (warnings) {
+    status = (session.phase === 'closed' ? '當日行情已取得' : phases[session.phase]) + '，部分資料待補查'
+    tone = 'pending'
   } else if (records.every((r) => r.fromCache)) {
     status = (session.phase === 'closed' ? '當日收盤' : phases[session.phase]) + ' · 使用快取'
   }
-  return { status: status + suffix, tone, failed }
+  return { status: status + suffix, tone, failed, unconfirmed, warnings }
 }

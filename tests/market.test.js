@@ -168,14 +168,155 @@ test('TT-005 空資料、未來日期、倒退或不完整回應不能覆蓋現�
   ]
   const { market, cache } = setup(() => replies.shift())
   await market.request('TAIEX')
-  for (let i = 0; i < 4; i++) {
+  for (const status of ['error', 'error', 'error', 'unconfirmed']) {
     const record = await market.request('TAIEX', { force: true })
-    assert.equal(record.status, 'error')
+    assert.equal(record.status, status)
     assert.equal(record.analysis.price, 101)
     assert.equal(cache.quote('TAIEX', now).rows.at(-1).close, 101)
-    assert.match(updateSummary([record], session).status, /失敗/)
-    assert.match(updateSummary([record, { status: 'current' }], session).status, /部分行情更新失敗/)
+    assert.match(updateSummary([record], session).status, status === 'error' ? /失敗/ : /待確認/)
+    const mixed = updateSummary([record, { status: 'current' }], session)
+    assert.match(mixed.status, status === 'error' ? /部分行情更新失敗/ : /部分收盤資料待確認/)
   }
+})
+
+test('TT-101 收盤日正確但價格、成交量或漲跌有異常時保留已核對行情，十分鐘後重查', async () => {
+  for (const invalid of [{ volume: 0 }, { volume: null }, { low: 120 }, { spread: -2 }, { spread: 0 }]) {
+    const bad = history(session.expectedDate, 99)
+    Object.assign(bad.rows.at(-1), invalid)
+    const replies = [history(), bad, history(session.expectedDate, 99)]
+    const { market, notices, cache } = setup(() => replies.shift(), ['2330'])
+    await market.request('2330')
+    const saved = cache.quote('2330', now)
+    const result = await market.request('2330', { force: true })
+    assert.equal(result.status, 'unconfirmed')
+    assert.ok(result.pendingReason)
+    assert.equal(result.analysis.price, 101)
+    assert.deepEqual(cache.quote('2330', now), { ...saved, needsRefresh: true })
+    assert.equal(shouldCheck(result, session, now + 599999), false)
+    assert.equal(shouldCheck(result, session, now + 600000), true)
+    assert.equal(notices.length, 1)
+    const fixed = await market.request('2330', { force: true })
+    assert.equal(fixed.status, 'current')
+    assert.equal(fixed.analysis.price, 99)
+    assert.equal(cache.quote('2330', now).needsRefresh, false)
+    assert.equal(notices.length, 2)
+  }
+})
+
+test('TT-101 有核實除息基準時允許不同於前收的漲跌，錯誤還原比例則待確認', async () => {
+  const quote = history(session.expectedDate, 98)
+  const yesterday = quote.rows.at(-2)
+  Object.assign(quote.rows.at(-1), { nonComparable: true, spread: 1, adjustedClose: 98 })
+  yesterday.adjustedClose = 97
+  const { market } = setup(() => quote)
+  const first = await market.request('2330')
+  assert.equal(first.status, 'current')
+  assert.equal(first.analysis.change, 1)
+  yesterday.adjustedClose = 95
+  assert.equal((await market.request('2330', { force: true })).status, 'unconfirmed')
+})
+
+test('TT-102 當日資料截短至 240 筆、漏掉中間交易日、歷史零量或丟失參考價都不覆寫', async () => {
+  const full = history(session.expectedDate, 101, 300)
+  let response = full
+  const { market, cache } = setup(() => response)
+  await market.request('2330')
+  const original = cache.quote('2330', now)
+  for (const edit of [
+    (rows) => rows.splice(0, 60),
+    (rows) => rows.splice(178, 1),
+    (rows) => { rows.at(-2).volume = 0 },
+    (rows) => { rows.at(-80).nonComparable = true }
+  ]) {
+    response = structuredClone(full)
+    edit(response.rows)
+    const record = await market.request('2330', { force: true })
+    assert.equal(record.status, 'unconfirmed')
+    assert.equal(record.analysis.rows.length, 300)
+    assert.deepEqual(cache.quote('2330', now).rows, original.rows)
+  }
+})
+
+test('TT-102 跨日備援可顯示新收盤，重複查詢也不以短歷史取代已核對長歷史', async () => {
+  const full = history(session.previousDate, 100, 300)
+  const short = history(session.expectedDate, 99, 120)
+  const replies = [full, short, short, history(session.expectedDate, 99, 301)]
+  const { market, cache } = setup((_, { previousRows }) => {
+    if (replies.length < 4) assert.equal(previousRows.length, 300)
+    return replies.shift()
+  })
+  market.setSession(marketSession(now - 5 * 3600000, calendar))
+  await market.request('2330')
+  market.setSession(session)
+  for (let i = 0; i < 2; i++) {
+    const result = await market.request('2330', { force: true })
+    assert.equal(result.status, 'current')
+    assert.equal(result.analysis.price, 99)
+    assert.equal(result.analysis.rows.length, 120)
+    assert.equal(updateSummary([result], session).warnings, 1)
+    assert.equal(cache.quote('2330', now).rows.length, 300)
+  }
+  const fixed = await market.request('2330', { force: true })
+  assert.equal(fixed.warning, '')
+  assert.equal(cache.quote('2330', now).rows.length, 301)
+})
+
+test('TT-102 盤後等候公布時不可改寫已核實的前收或取得時間', async () => {
+  const previous = { ...history(session.previousDate, 100), source: 'TWSE' }
+  const replies = [previous, history(session.previousDate, 101)]
+  const { market, cache } = setup(() => replies.shift())
+  market.setSession(marketSession(now - 5 * 3600000, calendar))
+  await market.request('TAIEX')
+  const saved = cache.quote('TAIEX', now)
+  market.setSession(session)
+  const record = await market.request('TAIEX')
+  assert.equal(record.status, 'pending')
+  assert.equal(record.analysis.price, 100)
+  assert.equal(record.source, 'TWSE')
+  assert.deepEqual(cache.quote('TAIEX', now), saved)
+})
+
+test('TT-102 跨日遺漏已確認的前收日，即使還有足夠筆數且價差正確也不發訊號', async () => {
+  const full = history(session.previousDate, 100, 300)
+  const missing = history(session.expectedDate, 99, 301)
+  missing.rows.splice(-2, 1)
+  missing.rows.at(-1).spread = -1
+  const replies = [full, missing]
+  const { market, notices, cache } = setup(() => replies.shift(), ['2330'])
+  market.setSession(marketSession(now - 5 * 3600000, calendar))
+  await market.request('2330')
+  market.setSession(session)
+  const record = await market.request('2330')
+  assert.equal(record.status, 'unconfirmed')
+  assert.equal(record.analysis.price, 100)
+  assert.equal(cache.quote('2330', now).rows.at(-1).date, session.previousDate)
+  assert.equal(notices.length, 0)
+})
+
+test('TT-103 首次資料未核實不寫入快取，舊版大盤快取強制核對，成功後重載可沿用', async () => {
+  const pending = { ...history(), pendingReason: '證交所尚未公布當日大盤收盤資料' }
+  const { market, cache, storage } = setup(() => pending)
+  const cold = await market.request('TAIEX')
+  assert.equal(cold.status, 'unconfirmed')
+  assert.equal(cold.analysis, undefined)
+  assert.equal(cache.quote('TAIEX', now), null)
+  cache.saveQuote('TAIEX', { ...history(), fetchedAt: now })
+  assert.equal(cache.quote('TAIEX', now).needsRefresh, true)
+  const unverified = await setup(() => pending, [], storage).market.request('TAIEX')
+  assert.equal(unverified.status, 'unconfirmed')
+  assert.equal(unverified.analysis, undefined)
+  let calls = 0
+  const check = (_, options) => {
+    calls++
+    assert.equal(options.previousDate, session.previousDate)
+    return { ...history(session.expectedDate, 99), source: 'TWSE + FinMind' }
+  }
+  const first = await setup(check, [], storage).market.request('TAIEX')
+  assert.equal(first.status, 'current')
+  assert.equal(first.analysis.price, 99)
+  const second = await setup(check, [], storage).market.request('TAIEX')
+  assert.equal(second.fromCache, true)
+  assert.equal(calls, 1)
 })
 
 test('TT-012 跨頁重載同日同股同訊號只通知一次，移除後不再通知', async () => {
@@ -266,21 +407,23 @@ test('TT-004 請求期間剛收盤，不採用舊交易日回應或發送過時�
 })
 
 test('TT-005 跨日僅一筆或同日還原依據查詢失敗時保護既有完整快取', async () => {
-  const gap = history()
+  const gap = history(session.expectedDate, 101, 61)
   Object.assign(gap.rows.at(-1), { nonComparable: true, spread: null })
   const replies = [
-    history('2026-12-21'),
+    history('2026-12-21', 100),
     history(session.expectedDate, 99, 1),
-    history(),
+    history(session.expectedDate, 101, 61),
     { ...gap, warning: '無法完整核對除權息' }
   ]
   const { market, cache } = setup(() => replies.shift())
   const fetch = () => market.request('2330', { force: true })
-  await fetch()
-  assert.equal((await fetch()).status, 'error')
+  market.setSession(marketSession(now - 5 * 3600000, calendar))
+  assert.equal((await fetch()).status, 'current')
+  market.setSession(session)
+  assert.equal((await fetch()).status, 'unconfirmed')
   assert.equal(cache.quote('2330', now).rows.length, 60)
-  await fetch()
-  assert.equal((await fetch()).status, 'error')
+  assert.equal((await fetch()).status, 'current')
+  assert.equal((await fetch()).status, 'unconfirmed')
   assert.equal(cache.quote('2330', now).rows.at(-1).nonComparable, false)
 })
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { analyze } from '../js/analysis/index.js'
 import { chart, periodEnds } from '../js/ui/chart.js'
 import { pagination } from '../js/ui/index.js'
-import { alertItem, alertNote, market, summarize } from '../js/ui/overview.js'
+import { alertItem, alertNote, market, quoteNotice, refreshResult, summarize } from '../js/ui/overview.js'
 import { card, noMatches, searchItem, sheetContent, sheetHeader, stockRow } from '../js/ui/stock.js'
 
 const info = { code: '2330', name: '台積電', type: '股票', group: '權值股' }
@@ -27,7 +27,7 @@ test('最愛總覽只計入可產生訊號的當期資料，未列入的原因�
     short: { ...current, analysis: analyze(info.code, rows.slice(-5), info) },
     leveraged: { ...current, analysis: analyze('00631L', rows, { type: 'ETF', code: '00631L' }) }
   }
-  for (const status of ['pending', 'loading', 'cached', 'stale', 'error']) {
+  for (const status of ['pending', 'unconfirmed', 'loading', 'cached', 'stale', 'error']) {
     records[status] = { ...current, status }
   }
   const favorites = [...Object.keys(records).filter((code) => code !== 'nonFavorite'), 'unqueried']
@@ -38,7 +38,7 @@ test('最愛總覽只計入可產生訊號的當期資料，未列入的原因�
   assert.deepEqual(summary.alerts, ['included'])
   const note = alertNote(summary, favorites.length)
   assert.match(note, /待載入 3 檔/)
-  for (const reason of ['待公布', '資料不足', '僅顯示指標', '過期', '更新失敗']) {
+  for (const reason of ['待公布', '待確認', '資料不足', '僅顯示指標', '過期', '更新失敗']) {
     assert.ok(note.includes(reason + ' 1 檔'))
   }
   const empty = summarize({ favorites: [], records })
@@ -116,7 +116,7 @@ test('列表分開顯示當日與近五日漲跌、溫度、最愛與詳情入�
 })
 
 test('保留舊報價時不顯示舊訊號、分數、進出場條件，失敗可單檔重試', () => {
-  for (const status of ['cached', 'loading', 'pending', 'stale', 'error']) {
+  for (const status of ['cached', 'loading', 'pending', 'unconfirmed', 'stale', 'error']) {
     const record = { ...current, status }
     const list = listViews(record)
     for (const html of list) {
@@ -127,7 +127,8 @@ test('保留舊報價時不顯示舊訊號、分數、進出場條件，失敗�
     for (const html of [...list, searchItem(info, true, record), sheetContent(info.code, record)]) {
       assert.match(html, /101\.00/)
       assert.doesNotMatch(html, /過熱留意出場|多空溫度|進出場觀察|已更新/)
-      if (status === 'error') assert.match(html, /data-retry="2330"/)
+      if (status === 'error' || status === 'unconfirmed') assert.match(html, /data-retry="2330"/)
+      if (status === 'unconfirmed') assert.match(html, /資料待確認/)
     }
   }
   const failure = sheetContent(info.code, { status: 'error', error: '查無行情' })
@@ -135,6 +136,49 @@ test('保留舊報價時不顯示舊訊號、分數、進出場條件，失敗�
   assert.doesNotMatch(failure, /class="price|class="chart|NaN|undefined/)
   assert.match(card(info, false, { status: 'loading' }), /載入中/)
   assert.match(searchItem(info, false), /點看分析/)
+})
+
+test('TT-104 待確認的收盤資料標示原因，僅在有先前報價時說明保留行情', () => {
+  const record = { status: 'unconfirmed', pendingReason: '收盤點數與前收不符 <待查>' }
+  const state = { records: { TAIEX: record }, favorites: [] }
+  const index = market(state, summarize(state))
+  assert.match(index, /收盤點數與前收不符 &lt;待查&gt;/)
+  assert.match(index, /暫無判斷/)
+  assert.doesNotMatch(index, /上次核對|已更新|<待查>|undefined/)
+  const detail = sheetContent(info.code, { ...current, ...record })
+  assert.match(detail, /顯示上次核對的行情，暫停評分與訊號/)
+  assert.doesNotMatch(detail, /判斷依據|進出場觀察|多空溫度/)
+})
+
+test('TT-104 已核實收盤價與歷史補查失敗並存時，說明來源且保留可用週期的分析', () => {
+  const record = { ...current, fromCache: true, warning: '歷史行情補查失敗，<TPEx> 連線逾時' }
+  const detail = sheetContent(info.code, record)
+  assert.match(detail, /使用快取.*已取得收盤價，部分資料待補查/)
+  assert.match(detail, /歷史行情補查失敗，&lt;TPEx&gt; 連線逾時/)
+  assert.match(detail, /多空溫度/)
+  assert.doesNotMatch(detail, /已更新|<TPEx>/)
+  const short = { ...record, analysis: analyze(info.code, rows.slice(-42), info) }
+  assert.match(sheetContent(info.code, short), /還差 18 筆/)
+  assert.match(sheetContent(info.code, short), /data-retry="2330"/)
+})
+
+test('TT-104 提示依標的合併相同問題，手動查詢不把待確認、待公布與更新失敗混在一起', () => {
+  const records = {
+    TAIEX: { status: 'unconfirmed', pendingReason: '收盤點數與前收不符' },
+    '2330': { status: 'pending' },
+    '6488': { ...current, warning: '歷史行情補查失敗' },
+    '00998A': { ...current, warning: '歷史行情補查失敗' },
+    '0056': { status: 'error', error: '連線逾時' }
+  }
+  const notice = quoteNotice(['TAIEX', '2330', '6488', '00998A', '0056'], records)
+  assert.equal(notice.retry, true)
+  assert.equal(notice.body, '大盤｜收盤點數與前收不符。 6488、00998A｜歷史行情補查失敗。 0056｜連線逾時。')
+  const result = refreshResult(Object.values(records))
+  for (const item of ['1 檔資料待確認', '1 檔待公布', '2 檔已取得收盤價，部分資料待補查', '1 檔更新失敗']) {
+    assert.ok(result.includes(item), item)
+  }
+  assert.doesNotMatch(result, /取得新資料/)
+  assert.equal(quoteNotice(['2330'], { '2330': { ...current, persisted: false } }).retry, false)
 })
 
 test('資料不足或不適用策略的商品保留可用指標和風險說明，不顯示進出場條件', () => {

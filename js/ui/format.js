@@ -39,6 +39,7 @@ const labels = {
   loading: '載入中…',
   current: '已更新',
   pending: '待公布',
+  unconfirmed: '資料待確認',
   stale: '資料過期',
   cached: '快取待確認',
   error: '更新失敗'
@@ -49,7 +50,10 @@ export const statusLabel = (record) => labels[record?.status] || '待查詢'
 
 export function metadata(record) {
   const { status, source, fetchedAt, analysis } = record ?? {}
-  const parts = [record?.fromCache && status === 'current' ? '使用快取' : statusLabel(record)]
+  const parts = []
+  if (status === 'current' && record.fromCache) parts.push('使用快取')
+  if (status === 'current' && record.warning) parts.push('已取得收盤價，部分資料待補查')
+  if (!parts.length) parts.push(statusLabel(record))
   if (analysis?.date) parts.push(`交易日 ${analysis.date}`)
   if (source) parts.push(source)
   if (Number.isFinite(fetchedAt) && Number.isFinite(new Date(fetchedAt).getTime())) {
@@ -66,6 +70,10 @@ export function unavailable(record, expectedDate) {
       return '正在取得日線資料。'
     case 'pending':
       return `尚未取得 ${date}收盤資料，請稍後再查。${record.analysis ? '舊行情僅供回顧。' : ''}`
+    case 'unconfirmed': {
+      const reason = escape(record.pendingReason || '收盤資料尚未核實')
+      return `${reason}。${record.analysis ? '顯示上次核對的行情，' : ''}暫停評分與訊號。`
+    }
     case 'cached':
       return '尚未確認快取是否為最新交易日，暫停訊號。'
     case 'stale':
@@ -82,7 +90,7 @@ export function retry(code, record) {
     record?.status === 'current' &&
     record.analysis?.indicatorsReady === false &&
     (record.warning || record.analysis.discontinuity)
-  if (!incomplete && !['error', 'stale', 'pending'].includes(record?.status)) return ''
+  if (!incomplete && !['error', 'stale', 'pending', 'unconfirmed'].includes(record?.status)) return ''
   return `<button type="button" class="tab" data-retry="${escape(code)}"
     aria-label="重新查詢 ${escape(code)}">重新查詢</button>`
 }

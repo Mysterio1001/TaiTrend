@@ -25,7 +25,16 @@ export async function prices(code, until, signal) {
       spread: number(item.spread)
     }))
     .filter((row) => row.open !== null)
-  return normalizeRows(rows, { until })
+  // 區分尚未發布與已經收到但無法採用的日線。先讓交易所補查當日，再決定是否待確認。
+  const valid = normalizeRows(rows, { until })
+  let pendingReason = ''
+  const today = data.filter((item) => item.date === until)
+  const latest = valid.at(-1)
+  if (today.length > 1) pendingReason = '當日行情有重複紀錄'
+  else if (today.length && latest?.date !== until) pendingReason = '當日價格或成交量欄位不完整'
+  else if (latest?.date === until && !latest.volume) pendingReason = '當日成交量為零，尚無法確認收盤行情'
+  if (pendingReason && latest?.date === until) valid.pop()
+  return { rows: valid, pendingReason }
 }
 
 export async function adjustPrices(code, rows, signal, previousRows = [], market) {

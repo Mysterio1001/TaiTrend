@@ -59,8 +59,10 @@ export function createCache(storage) {
     const unchecked =
       !raw.historyChecked &&
       (rows.length < target || rows.slice(1 - target).some((r) => r.nonComparable && !r.adjustedClose))
-    const needsRefresh = !!raw.needsRefresh || raw.historyLength !== HISTORY_LENGTH || unchecked
-    return { source: raw.source, fetchedAt: raw.fetchedAt, warning, rows, needsRefresh }
+    // 舊版大盤曾直接採用 FinMind。保留歷史供銜接，首次開啟立即向證交所核對。
+    const uncheckedIndex = code === 'TAIEX' && raw.indexVerified !== true
+    const needsRefresh = !!raw.needsRefresh || raw.historyLength !== HISTORY_LENGTH || unchecked || uncheckedIndex
+    return { source: raw.source, fetchedAt: raw.fetchedAt, warning, rows, needsRefresh, uncheckedIndex }
   }
 
   function markFailed(code, fetchedAt) {
@@ -71,7 +73,7 @@ export function createCache(storage) {
   }
 
   // 空間不足時只淘汰本站較早的行情，保留收藏與其他網站設定。
-  function saveQuote(code, { source, fetchedAt, rows, warning = '' }) {
+  function saveQuote(code, { source, fetchedAt, rows, warning = '', indexVerified = false }) {
     const key = QUOTE + code
     const packed = rows.map((r) => [
       r.date,
@@ -88,7 +90,8 @@ export function createCache(storage) {
     const data = {
       code, source, fetchedAt, rows: packed, warning,
       historyLength: HISTORY_LENGTH,
-      historyChecked: true
+      historyChecked: true,
+      ...(code === 'TAIEX' ? { indexVerified } : {})
     }
     if (write(key, data)) return true
     try {

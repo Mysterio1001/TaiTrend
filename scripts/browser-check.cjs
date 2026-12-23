@@ -7,14 +7,15 @@ const holidays = require('../data/holidays.json')
 const tradingDay = '2026-12-22'
 const frozenTime = new Date(tradingDay + 'T18:00:00+08:00')
 
-function history(code, price, published) {
+function history(code, price, published, priorCloses = {}) {
   const base = code === 'TAIEX' ? 23456.78 : 100
   const rows = []
   for (let time = Date.parse(published); rows.length < 320; time -= 86400000) {
     const day = new Date(time)
     const date = day.toISOString().slice(0, 10)
     if ([0, 6].includes(day.getUTCDay()) || holidays[day.getUTCFullYear()].closed.includes(date)) continue
-    const close = code === '2330' && date === published ? price : base
+    const close = code === '2330' ? (date === published ? price : priorCloses[date] ?? base) : base
+    if (rows.length) rows[0].spread = rows[0].close - close
     rows.unshift({
       date,
       stock_id: code,
@@ -29,10 +30,30 @@ function history(code, price, published) {
   return rows
 }
 
+function indexMonth(month, api) {
+  const data = api.empty ? [] : history('TAIEX', null, api.indexPublished || api.published)
+    .filter(({ date }) => date.replaceAll('-', '').startsWith(month))
+    .map(({ date, Trading_Volume, close, spread }) => {
+      const [year, m, d] = date.split('-')
+      if (date === api.published) {
+        spread = api.indexClose - close
+        close = api.indexClose
+      }
+      return [`${year - 1911}/${m}/${d}`, Trading_Volume, '110000000', '2000', close.toFixed(2), spread.toFixed(2)]
+    })
+  return {
+    stat: 'OK',
+    fields: ['日期', '成交股數', '成交金額', '成交筆數', '發行量加權股價指數', '漲跌點數'],
+    data
+  }
+}
+
 function fixtures(origin) {
   const holds = new Map()
   const api = {
     price: 101,
+    priorCloses: {},
+    indexClose: 23456.78,
     published: tradingDay,
     empty: false,
     calls: [],
@@ -71,7 +92,8 @@ function fixtures(origin) {
         const priceQuery = dataset === 'TaiwanStockPrice'
         let data = []
         if (priceQuery) {
-          if (!api.empty) data = history(code, api.price, api.published)
+          if (!api.empty) data = history(code, api.price, api.published, api.priorCloses)
+          if (code === api.zeroVolumeCode && data.length) data.at(-1).Trading_Volume = 0
           api.calls.push(code)
           await holds.get(code)
         } else if (!['TaiwanStockDividendResult', 'TaiwanStockSplitPrice'].includes(dataset)) {
@@ -84,6 +106,9 @@ function fixtures(origin) {
           }
         }
         return reply({ status: 200, msg: 'success', data })
+      }
+      if (url.hostname === 'www.twse.com.tw' && url.pathname.endsWith('/FMTQIK')) {
+        return reply(indexMonth(url.searchParams.get('date').slice(0, 6), api))
       }
       if (url.hostname === 'www.twse.com.tw' && url.pathname.endsWith('/ETF/etfDiv')) {
         const code = url.searchParams.get('stkNo')
@@ -379,6 +404,81 @@ async function checkIncompleteHistory(browser, url) {
   console.log('✓ 資料不足顯示斷點與缺少筆數，單檔補查後條列與詳情同步恢復評分及觀望原因')
 }
 
+async function checkConfirmation(browser, url) {
+  const { context, page, api, errors } = await createSession(browser, url)
+  await page.clock.setFixedTime(frozenTime)
+  api.indexPublished = '2026-12-21'
+  await page.goto(url.href)
+  const index = page.locator('#market .mstat').first()
+  const status = page.locator('#data-status')
+  const alert = page.locator('#api-alert')
+  await index.locator('[data-retry="TAIEX"]').waitFor()
+  assert.match(await index.innerText(), /資料待確認/)
+  assert.doesNotMatch(await status.innerText(), /已更新|更新失敗/)
+  assert.match(await alert.innerText(), /大盤/)
+  assert.match(await page.locator('#market').innerText(), /暫無判斷/)
+  api.indexPublished = tradingDay
+  api.indexClose = 23469.78
+  await page.locator('#api-retry-btn').click()
+  await index.filter({ hasText: '23,469.78' }).waitFor()
+  assert.match(await index.innerText(), /TWSE/)
+  assert.match(await index.innerText(), /13\.00/)
+  assert.equal(await index.locator('[data-retry]').count(), 0)
+  console.log('✓ 官方大盤尚未公布時暫停判斷，重新查詢後使用證交所收盤及漲跌點數')
+
+  await page.locator('#search-input').fill('2330')
+  await page.locator('#search-list [data-star="2330"]').click()
+  const card = page.locator('#grid .card:has([data-open="2330"])')
+  await card.locator('.score-txt').waitFor()
+  assert.equal(await card.locator('.price').innerText(), '101.00')
+  api.zeroVolumeCode = '2330'
+  api.price = 106
+  await page.locator('#refresh-btn').click()
+  await card.filter({ hasText: '資料待確認' }).waitFor()
+  assert.equal(await card.locator('.price').innerText(), '101.00')
+  assert.match(await card.innerText(), /成交量/)
+  assert.equal(await card.locator('.score-txt').count(), 0)
+  assert.equal(await page.locator('#alert-list [data-open="2330"],[data-signal-code="2330"]').count(), 0)
+  assert.doesNotMatch(await page.locator('#search-list').innerText(), /106\.00|過熱留意出場/)
+  api.zeroVolumeCode = ''
+  await card.locator('[data-retry]').click()
+  await card.locator('.score-txt').waitFor()
+  assert.equal(await card.locator('.price').innerText(), '106.00')
+  assert.deepEqual(errors, [])
+  await context.close()
+  console.log('✓ 當日零成交量時保留已核對的價格並移除舊訊號，重查後恢復')
+}
+
+async function checkHistoryWarning(browser, url) {
+  const { context, page, errors } = await createSession(browser, url)
+  await page.clock.setFixedTime(frozenTime)
+  const code = '00998A'
+  const data = history(code, 100, tradingDay).slice(-173)
+  await page.route('https://api.finmindtrade.com/**', (route) => {
+    const params = new URL(route.request().url()).searchParams
+    if (params.get('data_id') !== code || params.get('dataset') !== 'TaiwanStockPrice') return route.fallback()
+    return route.fulfill({ json: { data }, headers: { 'Access-Control-Allow-Origin': '*' } })
+  })
+  await page.route('https://www.tpex.org.tw/**', (route) => route.abort())
+  await page.route('**/api/tpex?**', (route) => route.abort())
+  await page.goto(url.href)
+  await page.locator('#search-input').fill(code)
+  await page.locator(`#search-list [data-open="${code}"]`).click()
+  const sheet = page.locator('#sheet')
+  await sheet.locator('.score-txt').waitFor()
+  assert.match(await sheet.innerText(), /歷史行情補查失敗/)
+  await sheet.locator('[data-mode="longTerm"]').click()
+  assert.match(await sheet.innerText(), /173 筆可用，還差 67 筆/)
+  assert.equal(await sheet.locator('.score-txt').count(), 0)
+  await page.keyboard.press('Escape')
+  await page.locator('#data-status').filter({ hasText: '部分資料待補查' }).waitFor()
+  assert.match(await page.locator('#api-alert').innerText(), /00998A.*歷史行情補查失敗/)
+  assert.doesNotMatch(await page.locator('#data-status').innerText(), /收盤資料已更新|更新失敗/)
+  assert.deepEqual(errors, [])
+  await context.close()
+  console.log('✓ 上櫃歷史補查失敗可繼續波段分析，僅中長期顯示可用及不足筆數')
+}
+
 async function checkModes(browser, url) {
   const { context, page, api, errors } = await createSession(browser, url)
   await page.clock.setFixedTime(frozenTime)
@@ -546,16 +646,18 @@ async function checkDates(browser, url) {
   assert.equal(await card.locator('.verdict').count(), 0)
   assert.ok(api.backups > 0, '收盤後主來源仍為前日行情時需查詢備援')
 
+  api.priorCloses[dayBefore] = api.price
   api.published = tradingDay
   api.price = 99
   await page.locator('#refresh-btn').click()
   await expectDay('當日收盤資料已更新', tradingDay, tradingDay, '99.00')
   assert.match(await alerts.innerText(), /趨勢偏弱/)
+  api.priorCloses[tradingDay] = api.price
   api.published = dayAfter
-  api.price = 103
+  api.price = 104
   await page.clock.fastForward(86400000)
   await page.locator('#data-time').filter({ hasText: dayAfter }).waitFor()
-  await expectDay('當日收盤資料已更新', dayAfter, dayAfter, '103.00')
+  await expectDay('當日收盤資料已更新', dayAfter, dayAfter, '104.00')
   assert.match(await alerts.innerText(), /過熱留意出場/)
   assert.deepEqual(errors, [])
   await context.close()
@@ -714,6 +816,8 @@ async function main() {
     await checkDates(browser, url)
     await checkStockViews(browser, url)
     await checkIncompleteHistory(browser, url)
+    await checkConfirmation(browser, url)
+    await checkHistoryWarning(browser, url)
     await checkModes(browser, url)
   } finally {
     await browser.close()
